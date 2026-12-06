@@ -98,7 +98,7 @@ docker run -p 3000:3000 --name deepfolio -d deepfolio
 
 | 类型 | 支持的服务商 |
 | --- | --- |
-| AI | OpenAI 兼容端点（`openai-compatible`，包括通过自定义 API 地址接入的 [ApiSmart](https://www.apismart.ai)）、SiliconFlow（`siliconflow`）、302.AI（`302-ai`）、DeepSeek（`deepseek`）、OpenRouter（`openrouter`）、Requesty（`requesty`）、Ollama（`ollama`）、LiteLLM（`litellm`）。 |
+| AI | OpenAI 兼容端点（`openai-compatible`，包括通过自定义 API 地址接入的 [ApiSmart](https://www.apismart.ai)）、SiliconFlow（`siliconflow`）、302.AI（`302-ai`）、DeepSeek（`deepseek`）、OpenRouter（`openrouter`）、Requesty（`requesty`）、MartLLM（`martllm`）、Ollama（`ollama`）、LiteLLM（`litellm`）。 |
 | 联网搜索 | Tavily（`tavily`，每月 1,000 免费积分）、[Firecrawl](https://firecrawl.dev)（`firecrawl`，云服务或自托管）、fastCRW（`crw`，云服务或自托管）、Google PSE（`google-pse`）、You.com（`youcom`，免密钥可用）、[Serply](https://serply.io)（`serply`）、Parallel（`parallel`，免费免密钥，仅服务端模式）、[Keenable](https://keenable.ai)（`keenable`，可免密钥使用）、[Exa](https://exa.ai)（`exa`，仅服务端模式）。 |
 
 ### 服务配置与限制
@@ -115,6 +115,7 @@ docker run -p 3000:3000 --name deepfolio -d deepfolio
 - 如果 Ollama 因上下文窗口较小（如 4K）而截断输入，请在 Ollama 服务端调大 `OLLAMA_CONTEXT_LENGTH`，或在模型的 Modelfile 中设置 `PARAMETER num_ctx`。DeepFolio 的「上下文长度」也应与实际窗口匹配。
 - LiteLLM 默认 API Base 为 `http://localhost:4000/v1`。当代理未启用认证时，API 密钥可以留空；如果代理无法通过默认本地地址访问，请设置 `NUXT_AI_API_BASE`。
 - Requesty 默认 API Base 为 `https://router.requesty.ai/v1`，模型 ID 使用 `provider/model` 格式，例如 `openai/gpt-6-luna`。
+- MartLLM 默认 API Base 为 `https://api.martllm.com/v1`，模型 ID 使用 `provider/model` 格式，例如 `deepseek/deepseek-v4.1-flash`。`GET https://api.martllm.com/v1/models` 无需 Key 即可列出模型 ID。账户为预付费，没有免费额度。
 
 ### AI API 协议
 
@@ -122,7 +123,7 @@ docker run -p 3000:3000 --name deepfolio -d deepfolio
 
 - `auto`（默认）：使用 `openai-compatible` 连接 OpenAI 官方端点时，已识别的 GPT-5、GPT-6、`o3-pro` 和 Codex 模型 ID 会采用 Responses。其他配置沿用服务商的聊天接口。客户端设置会显示最终选择。
 - `chat-completions`：沿用服务商的聊天接口。
-- `responses`：使用 `/responses` 端点的 [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses)。DeepFolio 在 `openai-compatible`、`litellm`、`302-ai`、`requesty` 和 `openrouter` 下提供此选项，实际端点和模型须支持 Responses。SiliconFlow、DeepSeek 和 Ollama 沿用各自现有接口。
+- `responses`：使用 `/responses` 端点的 [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses)。DeepFolio 在 `openai-compatible`、`litellm`、`302-ai`、`requesty`、`martllm` 和 `openrouter` 下提供此选项，实际端点和模型须支持 Responses。SiliconFlow、DeepSeek 和 Ollama 沿用各自现有接口。
 
 如果浏览器因 CORS 限制而无法直连 OpenAI 官方 Responses API，请使用服务端模式，或改用明确允许浏览器请求的网关。
 
@@ -145,6 +146,7 @@ Responses API 在支持时使用 `reasoning.effort` 和 `max_output_tokens`。�
 | OpenAI compatible | 使用 `reasoning_effort`，已识别的 GPT-6 模型使用 `max_completion_tokens`。Luna 支持 `none`、`low`、`medium`、`high`、`xhigh`、`max`。GPT-6 Astra、GPT-6.2 Astra、GPT-6.1 Sol 和 GPT-6.2 Sol 要求启用推理。自定义端点和别名以其实际接口为准。 [OpenAI 模型指南](https://developers.openai.com/api/docs/guides/reasoning) |
 | OpenRouter | 具备推理能力的模型使用 `reasoning.effort`，输出上限使用 `max_tokens`。可用强度取决于模型和路由。 [OpenRouter 推理文档](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) |
 | Requesty | 使用 `reasoning_effort`，输出上限沿用 SDK 的格式。Requesty 转发模型支持的强度，例如 `openai/gpt-6-luna` 的 `max`，并可能将其他值映射为接近的强度。 [Requesty 推理文档](https://docs.requesty.ai/features/reasoning) |
+| MartLLM | 使用 `reasoning_effort`，输出上限沿用 SDK 的格式。可用强度取决于所选模型及实际提供服务的服务商。 [MartLLM 文档](https://martllm.com/docs/quickstart) |
 | 302.AI | `gpt-6-luna` 提供 `low`、`medium`，o3、o3-mini 和 o4-mini 提供 `low`、`medium`、`high`。网关 Chat Completions 文档列出的输出上限字段为 `max_tokens`。 [Luna](https://302.ai/product/detail/openai-gpt-6-luna) · [Chat 接口](https://302ai-en.apifox.cn/api-207705102) · [o4 示例](https://302ai.apifox.cn/285584960e0) |
 | DeepSeek | DeepSeek Flash 和 V4 Pro 使用 `thinking` 和 `reasoning_effort`，支持 `low`、`high`、`max`。选择 `none` 会通过 `thinking` 关闭推理。 [DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) |
 | SiliconFlow | `Pro/deepseek-ai/DeepSeek-V4`、`deepseek-ai/DeepSeek-V4-Flash`、`Pro/zai-org/GLM-5.2` 提供 `high`、`max`。`max_tokens` 只计算可见输出。 [SiliconFlow Chat 接口](https://docs.siliconflow.cn/docs/api/chat-completions-post) |

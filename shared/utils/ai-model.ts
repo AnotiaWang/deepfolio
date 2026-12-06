@@ -24,6 +24,7 @@ const AI_PROVIDERS: Record<ConfigAiProvider, true> = {
   '302-ai': true,
   openrouter: true,
   requesty: true,
+  martllm: true,
   deepseek: true,
   ollama: true,
   litellm: true,
@@ -63,6 +64,7 @@ export function supportsResponsesProtocol(provider: ConfigAiProvider): boolean {
     provider === 'litellm' ||
     provider === '302-ai' ||
     provider === 'requesty' ||
+    provider === 'martllm' ||
     provider === 'openrouter'
   )
 }
@@ -417,6 +419,9 @@ export function getApiBase(config: ConfigAi) {
   }
   if (config.provider === 'requesty') {
     return config.apiBase || 'https://router.requesty.ai/v1'
+  }
+  if (config.provider === 'martllm') {
+    return config.apiBase || 'https://api.martllm.com/v1'
   }
   if (config.provider === 'deepseek') {
     return config.apiBase || 'https://api.deepseek.com/v1'

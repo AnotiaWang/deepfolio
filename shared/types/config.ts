@@ -4,6 +4,7 @@ export type ConfigAiProvider =
   | '302-ai'
   | 'openrouter'
   | 'requesty'
+  | 'martllm'
   | 'deepseek'
   | 'ollama'
   | 'litellm'

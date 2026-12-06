@@ -148,6 +148,12 @@
       value: 'requesty',
     },
     {
+      label: 'MartLLM',
+      value: 'martllm',
+      link: 'https://martllm.com/docs/quickstart',
+      linkText: 'martllm.com',
+    },
+    {
       label: 'Ollama',
       help: 'settings.ai.ollamaContextHelp',
       _help: t('settings.ai.ollamaContextHelp'),

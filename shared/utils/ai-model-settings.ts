@@ -136,6 +136,7 @@ export function getAiModelSettings(config: Pick<ConfigAi, 'provider' | 'model'>)
       }
     case 'openrouter':
     case 'requesty':
+    case 'martllm':
       return {
         efforts: openAiEfforts ?? gatewayEfforts,
         supportsNativeTools: optimisticTools,

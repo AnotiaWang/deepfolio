@@ -44,6 +44,16 @@ it('resolves Zod 4 in the AI SDK, its adapters, and current consumers', () => {
 })
 
 describe('getApiBase', () => {
+  it('returns the default MartLLM API URL', () => {
+    assert.equal(
+      getApiBase({
+        provider: 'martllm',
+        model: 'deepseek/deepseek-v4.1-flash',
+      }),
+      'https://api.martllm.com/v1',
+    )
+  })
+
   it('returns the default Requesty router URL', () => {
     assert.equal(
       getApiBase({
@@ -110,6 +120,7 @@ it('opts into Responses only for current official models or explicitly supported
     ['litellm', true],
     ['302-ai', true],
     ['requesty', true],
+    ['martllm', true],
     ['openrouter', true],
     ['siliconflow', false],
     ['deepseek', false],
@@ -281,6 +292,7 @@ describe('isAiApiKeyRequired', () => {
     assert.equal(isAiApiKeyRequired('openai-compatible'), true)
     assert.equal(isAiApiKeyRequired('openrouter'), true)
     assert.equal(isAiApiKeyRequired('requesty'), true)
+    assert.equal(isAiApiKeyRequired('martllm'), true)
     assert.equal(isAiApiKeyRequired('deepseek'), true)
   })
 })
@@ -518,6 +530,14 @@ describe('model request settings', () => {
     {
       config: { provider: 'requesty', model: 'openai/gpt-6-luna', reasoningEffort: 'max' },
       expected: { reasoning_effort: 'max', max_tokens: 4_096 },
+    },
+    {
+      config: {
+        provider: 'martllm',
+        model: 'anthropic/claude-sonnet-5.5',
+        reasoningEffort: 'high',
+      },
+      expected: { reasoning_effort: 'high', max_tokens: 4_096 },
     },
     {
       config: { provider: '302-ai', model: 'gpt-6-luna', reasoningEffort: 'low' },

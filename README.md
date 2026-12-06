@@ -98,7 +98,7 @@ For a backend-free deployment, run `pnpm generate` and publish `.output/public`.
 
 | Type | Supported providers |
 | --- | --- |
-| AI | OpenAI-compatible endpoints (`openai-compatible`), including [ApiSmart](https://www.apismart.ai) via a custom API base; SiliconFlow (`siliconflow`), 302.AI (`302-ai`), DeepSeek (`deepseek`), OpenRouter (`openrouter`), Requesty (`requesty`), Ollama (`ollama`), and LiteLLM (`litellm`). |
+| AI | OpenAI-compatible endpoints (`openai-compatible`), including [ApiSmart](https://www.apismart.ai) via a custom API base; SiliconFlow (`siliconflow`), 302.AI (`302-ai`), DeepSeek (`deepseek`), OpenRouter (`openrouter`), Requesty (`requesty`), MartLLM (`martllm`), Ollama (`ollama`), and LiteLLM (`litellm`). |
 | Web search | Tavily (`tavily`, 1,000 free credits/month), [Firecrawl](https://firecrawl.dev) (`firecrawl`, cloud or self-hosted), fastCRW (`crw`, cloud or self-hosted), Google PSE (`google-pse`), You.com (`youcom`, optional key), [Serply](https://serply.io) (`serply`), Parallel (`parallel`, free and keyless, Server Mode only), [Keenable](https://keenable.ai) (`keenable`, keyless or keyed), and [Exa](https://exa.ai) (`exa`, Server Mode only). |
 
 ### Provider setup and limits
@@ -115,6 +115,7 @@ For a backend-free deployment, run `pnpm generate` and publish `.output/public`.
 - If Ollama truncates input with a small context window (such as 4K), increase `OLLAMA_CONTEXT_LENGTH` on the Ollama server or set `PARAMETER num_ctx` in the model's Modelfile. Set DeepFolio's **Context Length** to fit the resulting window.
 - LiteLLM uses `http://localhost:4000/v1` as the default API base. Its API key is optional when the proxy does not require authentication; set `NUXT_AI_API_BASE` when the proxy is not reachable at the default local address.
 - Requesty uses `https://router.requesty.ai/v1` as the default API base and expects model IDs in `provider/model` format, such as `openai/gpt-6-luna`.
+- MartLLM uses `https://api.martllm.com/v1` as the default API base and expects model IDs in `provider/model` format, such as `deepseek/deepseek-v4.1-flash`. `GET https://api.martllm.com/v1/models` lists the IDs without a key. Accounts are prepaid; there is no free tier.
 
 ### AI API protocol
 
@@ -122,7 +123,7 @@ Select **API protocol** in Client Mode settings or set `NUXT_PUBLIC_AI_PROTOCOL`
 
 - `auto` (default): Uses Responses for recognized GPT-5, GPT-6, `o3-pro`, and Codex model IDs on the official OpenAI endpoint with `openai-compatible`. Other configurations use the provider's existing chat integration. Client Mode displays the selected protocol.
 - `chat-completions`: Keeps the provider's existing chat integration.
-- `responses`: Uses the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses) at `/responses`. In DeepFolio, this option is available for `openai-compatible`, `litellm`, `302-ai`, `requesty`, and `openrouter`. The selected endpoint and model must support Responses. SiliconFlow, DeepSeek, and Ollama keep their existing integrations.
+- `responses`: Uses the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses) at `/responses`. In DeepFolio, this option is available for `openai-compatible`, `litellm`, `302-ai`, `requesty`, `martllm`, and `openrouter`. The selected endpoint and model must support Responses. SiliconFlow, DeepSeek, and Ollama keep their existing integrations.
 
 If a browser blocks requests to the official OpenAI Responses API (CORS), use Server Mode or a gateway that explicitly allows browser requests.
 
@@ -145,6 +146,7 @@ On the native DeepSeek API, `deepseek-flash` serves DeepSeek V4.1 Flash. Both Fl
 | OpenAI compatible | Uses `reasoning_effort` and sends `max_completion_tokens` for recognized GPT-6 models. Luna supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`. GPT-6 Astra, GPT-6.2 Astra, GPT-6.1 Sol, and GPT-6.2 Sol require reasoning. Custom endpoints and aliases depend on their own API support. [OpenAI model guide](https://developers.openai.com/api/docs/guides/reasoning) |
 | OpenRouter | Uses `reasoning.effort` for capable models and `max_tokens` for the output limit. Available effort levels depend on the model and route. [OpenRouter reasoning](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) |
 | Requesty | Uses `reasoning_effort` and the SDK's output-limit format. Requesty forwards supported levels, including `max` for `openai/gpt-6-luna`, and may map other values to the closest level as it routes the request. [Requesty reasoning](https://docs.requesty.ai/features/reasoning) |
+| MartLLM | Uses `reasoning_effort` and the SDK's output-limit format. Available levels depend on the selected model and the provider serving the request. [MartLLM docs](https://martllm.com/docs/quickstart) |
 | 302.AI | Offers `low` and `medium` for `gpt-6-luna`, and `low`, `medium`, and `high` for o3, o3-mini, and o4-mini. The gateway's Chat Completions documentation lists `max_tokens`. [Luna](https://302.ai/product/detail/openai-gpt-6-luna) · [Chat reference](https://302ai-en.apifox.cn/api-207705102) · [o4 example](https://302ai.apifox.cn/285584960e0) |
 | DeepSeek | DeepSeek Flash and V4 Pro use `thinking` and `reasoning_effort` with `low`, `high`, or `max`. The `none` setting disables thinking via the `thinking` field. [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) |
 | SiliconFlow | Offers `high` and `max` for `Pro/deepseek-ai/DeepSeek-V4`, `deepseek-ai/DeepSeek-V4-Flash`, and `Pro/zai-org/GLM-5.2`. Its `max_tokens` limit counts visible output. [SiliconFlow Chat reference](https://docs.siliconflow.cn/docs/api/chat-completions-post) |
