@@ -244,7 +244,9 @@ export function createWorkspaceAgentTransport(
       ...timeouts,
       capabilities: {
         searchProvider,
-        canRead: ['tavily', 'firecrawl', 'keenable', 'parallel', 'exa'].includes(searchProvider),
+        canRead: ['tavily', 'firecrawl', 'context', 'keenable', 'parallel', 'exa'].includes(
+          searchProvider,
+        ),
         concurrencyLimit: normalizeConcurrencyLimit(publicConfig.webSearchConcurrencyLimit),
       },
       baseURL: runtime.app.baseURL,
