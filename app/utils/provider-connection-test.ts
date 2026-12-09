@@ -161,6 +161,7 @@ export async function testSearchConnection(
         `${KEENABLE_API_BASE}/search${key ? '' : '/public'}`,
         post({ max_results: 1 }, key ? { 'X-API-Key': key } : { 'X-Keenable-Title': 'deepfolio' }),
       )
+    case 'context':
     case 'exa':
     case 'parallel':
       return fail('unsupported')

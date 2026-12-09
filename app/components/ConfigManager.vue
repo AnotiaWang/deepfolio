@@ -187,6 +187,17 @@
       link: 'https://fastcrw.com',
       supportsCustomApiBase: true,
     },
+    ...(isServerMode.value
+      ? [
+          {
+            label: 'Context.dev',
+            value: 'context' as const,
+            help: 'settings.webSearch.providers.context.help',
+            _help: t('settings.webSearch.providers.context.help'),
+            link: 'https://context.dev',
+          },
+        ]
+      : []),
     {
       label: 'Google PSE',
       value: 'google-pse',
@@ -815,6 +826,7 @@
                 :label="$t('settings.webSearch.apiKey')"
                 :required="
                   config.webSearch.provider === 'exa' ||
+                  config.webSearch.provider === 'context' ||
                   (!config.webSearch.apiBase &&
                     !['youcom', 'parallel', 'keenable'].includes(config.webSearch.provider))
                 "
