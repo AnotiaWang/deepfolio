@@ -50,6 +50,8 @@ Use **Client Mode** for static hosting and personal API keys. Use **Server Mode*
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/deepfolio)
 
+[Floo](https://getfloo.com) runs DeepFolio in Server Mode as a production service built from this repo's `Dockerfile` (the Nuxt/Nitro server on port 3000), with HTTPS, logs, and secrets managed for you. Set the [environment variables](#environment-variables) on the app, starting with `NUXT_PUBLIC_SERVER_MODE=true`, `NUXT_AI_API_KEY`, and `NUXT_WEB_SEARCH_API_KEY`, and set `NUXT_ACCESS_PASSWORD` for a publicly reachable deployment. An agent can create and operate the Floo app through the [Floo MCP server](https://getfloo.com/docs/guides/mcp).
+
 ### Server Mode with Docker
 
 Replace the example keys and model with values from your providers:
