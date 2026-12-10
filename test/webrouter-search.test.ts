@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import type { RuntimeConfig } from 'nuxt/schema'
 import project from '../public/version.json' with { type: 'json' }
 import { searchWeb } from '../lib/core/web-search.ts'
-import { createServerWebSearch } from '../server/utils/server-runtime.ts'
+import { createServerWebSearch, getServerWebSearchLimiter } from '../server/utils/server-runtime.ts'
 import {
   createWebRouterWebSearch,
   WEBROUTER_DEFAULT_MCP_URL,
@@ -155,7 +155,10 @@ it('supports text-only success and surfaces tool, payload and HTTP errors', asyn
     [{ content: [{ type: 'text', text: JSON.stringify({ results: [] }) }] }, undefined],
     [toolResult({ results: [{ title: 'no url' }] }), /url/],
     [{ content: [{ type: 'text', text: 'broken JSON' }] }, /JSON/],
-    [{ content: [{ type: 'text', text: 'no backend' }], isError: true }, /tool error: no backend/],
+    [
+      { content: [{ type: 'text', text: 'backend said token=secret-value' }], isError: true },
+      /^Error: WebRouter MCP returned a tool error\.$/,
+    ],
     [new Response('Unauthorized', { status: 401 }), /401/],
   ]
   for (const [response, error] of cases) {
@@ -164,6 +167,73 @@ it('supports text-only success and surfaces tool, payload and HTTP errors', asyn
     if (error) await assert.rejects(run, error)
     else assert.deepEqual(await run(), [])
   }
+})
+
+it('drops results whose URLs are not readable http(s) URLs', async () => {
+  const mock = fixture(() =>
+    toolResult({
+      results: [
+        { ...result, url: 'javascript:alert(1)' },
+        { ...result, url: 'file:///etc/passwd' },
+        { ...result, url: 'https://user:pass@example.com/' },
+        { ...result, url: 'not a url' },
+        result,
+      ],
+    }),
+  )
+  const results = await createWebRouterWebSearch({ fetch: mock.fetch })('query', {})
+  assert.deepEqual(
+    results.map(({ url }) => url),
+    [result.url],
+  )
+})
+
+it('clamps maxResults to a positive integer before sending it', async () => {
+  for (const [requested, sent] of [
+    [0, 1],
+    [-3, 1],
+    [2.7, 2],
+    [1000, 20],
+    [Number.NaN, 5],
+    [Number.POSITIVE_INFINITY, 5],
+  ] as const) {
+    const mock = fixture(() => toolResult({ results: [] }))
+    await createWebRouterWebSearch({ fetch: mock.fetch })('query', { maxResults: requested })
+    const args = mock.requests.find(({ rpc }) => rpc.method === 'tools/call')!.rpc.params.arguments
+    assert.equal(args.max_results, sent, `maxResults ${requested}`)
+  }
+})
+
+it('reports a configuration error for a non-http(s) or malformed endpoint without calling it', async () => {
+  for (const apiBase of ['ftp://webrouter/mcp', 'not a url', 'file:///tmp/mcp']) {
+    let called = false
+    const fetch: typeof globalThis.fetch = async () => {
+      called = true
+      return new Response(null, { status: 500 })
+    }
+    const previous = globalThis.fetch
+    globalThis.fetch = fetch
+    try {
+      const search = createServerWebSearch({
+        public: { webSearchProvider: 'webrouter' },
+        webSearchApiBase: apiBase,
+      } as RuntimeConfig)
+      await assert.rejects(() => search('query', {}), /WebRouter MCP URL is invalid.*http\(s\)/)
+      await search.close?.()
+    } finally {
+      globalThis.fetch = previous
+    }
+    assert.equal(called, false, apiBase)
+  }
+})
+
+it('keys the server limiter by the WebRouter endpoint', () => {
+  const defaultLimiter = getServerWebSearchLimiter('webrouter', undefined, 1)
+  assert.equal(getServerWebSearchLimiter('webrouter', WEBROUTER_DEFAULT_MCP_URL, 1), defaultLimiter)
+  assert.notEqual(
+    getServerWebSearchLimiter('webrouter', 'http://webrouter:8000/mcp', 1),
+    defaultLimiter,
+  )
 })
 
 it('returns no page when extract has no content and refuses calls after close', async () => {

@@ -84,13 +84,23 @@ export function createServerAiConfig(runtimeConfig: RuntimeConfig): ConfigAi {
 
 const serverSearchLimiters = new Map<string, RequestLimiter>()
 
+/** The endpoint a server search provider calls, so limiters and read checks agree. */
+function resolveServerSearchApiBase(
+  provider: ConfigWebSearchProvider,
+  apiBase: string | undefined,
+) {
+  return provider === 'webrouter'
+    ? resolveWebRouterMcpUrl(apiBase)
+    : resolveWebSearchApiBase(provider, apiBase)
+}
+
 export function getServerWebSearchLimiter(
   provider: ConfigWebSearchProvider,
   apiBase: string | undefined,
   concurrencyLimit: unknown,
 ): RequestLimiter {
   const concurrency = normalizeConcurrencyLimit(concurrencyLimit)
-  const key = `${provider}:${resolveWebSearchApiBase(provider, apiBase) ?? ''}`
+  const key = `${provider}:${resolveServerSearchApiBase(provider, apiBase) ?? ''}`
   const existing = serverSearchLimiters.get(key)
   if (existing) {
     existing.setConcurrency(concurrency)
@@ -223,10 +233,8 @@ export function createServerWebSearch(runtimeConfig: RuntimeConfig) {
   )
   const axiosRead = provider === 'tavily' || provider === 'firecrawl'
   const endpoint =
-    provider === 'webrouter'
-      ? resolveWebRouterMcpUrl(runtimeConfig.webSearchApiBase)
-      : (fixedReadEndpoints[provider] ??
-        resolveWebSearchApiBase(provider, runtimeConfig.webSearchApiBase))
+    fixedReadEndpoints[provider] ??
+    resolveServerSearchApiBase(provider, runtimeConfig.webSearchApiBase)
   const endpointHostname = endpoint && URL.parse(endpoint)?.hostname
   const resolvedProxy = proxyFetch && raw.readSource ? resolveProxyConfig(proxyEnv) : null
   const readProxy =

@@ -193,6 +193,8 @@ Keys stay on the WebRouter server: with none, searches and page reads go to its 
 
 Search results keep their URLs, titles and snippets, and the app can read full source pages on demand. News, time, domain and language filters are unsupported and appear through the app's existing limitation notices. The result count is capped locally. Server requests honor the [outbound proxy settings](#outbound-proxy-server-mode-only); the default `NUXT_NO_PROXY` keeps a loopback WebRouter server direct.
 
+Page reads run inside the WebRouter process, not in DeepFolio. DeepFolio checks the requested URL and the final URL WebRouter reports, but WebRouter makes the outbound fetch itself, so redirect and DNS-rebinding protection depend on where that process can reach. If it runs on an internal network, isolate it (for example, a container or host whose egress cannot reach internal services).
+
 ## Environment variables
 
 Use [`.env.example`](.env.example) as a starting point. The tables show runtime defaults when variables are unset; the template contains sample keys, an OpenAI API base, and a sample Google PSE ID. Replace or clear those values for your deployment.
