@@ -42,10 +42,13 @@ export function resolveWebRouterMcpUrl(apiBase?: string) {
   return apiBase?.trim() || WEBROUTER_DEFAULT_MCP_URL
 }
 
-/** Parses the configured endpoint, or returns a configuration error to throw on first use. */
-export function parseWebRouterMcpUrl(apiBase?: string): URL | Error {
+/** Parses the configured endpoint; returns `undefined` unless it is an http(s) URL. */
+export function parseWebRouterMcpUrl(apiBase?: string): URL | undefined {
   const endpoint = URL.parse(resolveWebRouterMcpUrl(apiBase))
-  if (endpoint && ['http:', 'https:'].includes(endpoint.protocol)) return endpoint
+  return endpoint && ['http:', 'https:'].includes(endpoint.protocol) ? endpoint : undefined
+}
+
+function invalidEndpointError() {
   return new Error(
     'WebRouter MCP URL is invalid: set NUXT_WEB_SEARCH_API_BASE to an http(s) URL such as ' +
       `${WEBROUTER_DEFAULT_MCP_URL}.`,
@@ -61,22 +64,22 @@ function clampMaxResults(value: number | undefined) {
 export function createWebRouterWebSearch(config: WebRouterSearchConfig = {}): WebSearchFunction {
   const endpoint = parseWebRouterMcpUrl(config.apiBase)
   const token = config.apiKey?.trim()
-  const client =
-    endpoint instanceof URL
-      ? createStreamableMcpClient({
-          label,
-          endpoint,
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          fetch: config.fetch,
-        })
-      : undefined
+  const client = endpoint
+    ? createStreamableMcpClient({
+        label,
+        endpoint,
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        fetch: config.fetch,
+      })
+    : undefined
 
   async function call(
     name: 'search' | 'extract',
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ) {
-    if (!client) throw endpoint
+    // A fresh error per call, so each failure carries its own stack.
+    if (!client) throw invalidEndpointError()
     return client.call(name, args, signal)
   }
 

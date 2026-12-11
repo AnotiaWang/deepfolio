@@ -218,7 +218,15 @@ it('reports a configuration error for a non-http(s) or malformed endpoint withou
         public: { webSearchProvider: 'webrouter' },
         webSearchApiBase: apiBase,
       } as RuntimeConfig)
-      await assert.rejects(() => search('query', {}), /WebRouter MCP URL is invalid.*http\(s\)/)
+      const errors = await Promise.all([
+        search('query', {}).catch((error: unknown) => error),
+        search('query', {}).catch((error: unknown) => error),
+      ])
+      for (const error of errors) {
+        assert.ok(error instanceof Error)
+        assert.match(error.message, /WebRouter MCP URL is invalid.*http\(s\)/)
+      }
+      assert.notEqual(errors[0], errors[1], 'each call throws a fresh error')
       await search.close?.()
     } finally {
       globalThis.fetch = previous
