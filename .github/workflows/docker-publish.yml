@@ -10,6 +10,9 @@ on:
     types: [published]
   workflow_dispatch:  # 允许手动触发
 
+permissions:
+  contents: read
+
 # 标签推送和 Release 发布可能先后触发；同一引用串行执行，避免并发发布。
 concurrency:
   group: docker-publish-${{ github.ref }}
