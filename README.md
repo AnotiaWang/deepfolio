@@ -220,8 +220,10 @@ Use [`.env.example`](.env.example) as a starting point. The tables show runtime 
 | `NUXT_PUBLIC_SERVER_MODE` | Run model turns and tools on the server. | `false` |
 | `NUXT_ACCESS_PASSWORD` | Optional password for the protected Server Mode API routes. | Unset |
 | `NUXT_AGENT_MAX_CONCURRENT_REQUESTS` | Total active agent turn and tool requests per server process. Excess requests receive HTTP `429` before SSE starts. | `8` |
-| `NUXT_PUBLIC_AGENT_TURN_TIMEOUT_MS` | Agent turn timeout in milliseconds, used in both modes. | `120000` |
-| `NUXT_PUBLIC_AGENT_TOOL_TIMEOUT_MS` | Agent tool request timeout in milliseconds, used in both modes. | `300000` |
+| `NUXT_PUBLIC_AGENT_TURN_TIMEOUT_MS` | Agent turn timeout in milliseconds, used in both modes. | `300000` |
+| `NUXT_PUBLIC_AGENT_TOOL_TIMEOUT_MS` | Agent tool request timeout in milliseconds, used in both modes. | `600000` |
+| `NUXT_PUBLIC_AGENT_REPORT_TIMEOUT_MS` | Agent report generation timeout in milliseconds, used in both modes. Falls back to `NUXT_PUBLIC_AGENT_TOOL_TIMEOUT_MS` if only that is set. | `900000` |
+| `NUXT_PUBLIC_AGENT_IDLE_TIMEOUT_MS` | Agent stream idle timeout in milliseconds, used in both modes. | `180000` |
 
 ### AI provider (Server Mode)
 
@@ -230,6 +232,7 @@ Use [`.env.example`](.env.example) as a starting point. The tables show runtime 
 | `NUXT_PUBLIC_AI_PROVIDER` | [AI provider ID](#providers). | `openai-compatible` |
 | `NUXT_PUBLIC_AI_PROTOCOL` | [AI API protocol](#ai-api-protocol): `auto`, `chat-completions`, or `responses`. | `auto` |
 | `NUXT_PUBLIC_AI_MODEL` | Model ID for the selected provider. | `gpt-6-luna` |
+| `NUXT_PUBLIC_AI_EXTRACTOR_MODEL` | Optional lighter/faster model ID for evidence extraction. Reuses `NUXT_PUBLIC_AI_MODEL` when unset. | Unset |
 | `NUXT_PUBLIC_AI_REASONING_EFFORT` | Optional reasoning effort for supported models. | Provider default |
 | `NUXT_PUBLIC_AI_TEMPERATURE` | Optional non-negative, finite sampling temperature. `0` is valid. | Provider default |
 | `NUXT_PUBLIC_AI_CONTEXT_SIZE` | Model context size in tokens. | `256000` |
@@ -248,8 +251,10 @@ Use [`.env.example`](.env.example) as a starting point. The tables show runtime 
 | `NUXT_PUBLIC_TAVILY_SEARCH_TOPIC` | Tavily topic: `general`, `news`, or `finance`. | `general` |
 | `NUXT_PUBLIC_GOOGLE_PSE_ID` | Programmable Search Engine ID, required for Google PSE. | Unset |
 | `NUXT_WEB_SEARCH_API_KEY` | Private search API key. Optional or unused for keyless providers as described above. | Unset |
-| `NUXT_WEB_SEARCH_API_BASE` | Private API base override for self-hosted Firecrawl or fastCRW. | Provider default |
+| `NUXT_WEB_SEARCH_API_BASE` | Private API base override for self-hosted Firecrawl, fastCRW (`crw`), or WebRouter (`webrouter`). | Provider default |
 | `NUXT_SEARCH_API_RESOLVE_LINKS` | SearchApi only: resolve `google.com/goto` redirects to publisher URLs when set to `true`, adding up to 30 seconds per search. | `false` |
+
+> **Security note for self-hosted crawlers:** DeepFolio validates URLs before and after fetches, but self-hosted `webrouter` and `firecrawl` instances perform outbound requests inside their own crawler/worker processes. Enforce network-level egress SSRF firewalling (blocking loopback, link-local, metadata, and private IP ranges) at the crawler/worker layer.
 
 ### Proxy settings (Server Mode)
 
@@ -257,6 +262,17 @@ Use [`.env.example`](.env.example) as a starting point. The tables show runtime 
 | --- | --- | --- |
 | `NUXT_PROXY_URL` | Optional outbound HTTP or SOCKS proxy URL. | Unset |
 | `NUXT_NO_PROXY` | Comma-separated hosts or domains to bypass when a proxy is configured. | `localhost,127.0.0.1,::1` |
+
+### Analytics, updates, and SEO (optional)
+
+All four settings default to empty strings (disabled) so self-hosted and Docker deployments do not phone home or emit a hardcoded public domain. For static SSG builds (`nuxt generate`, e.g., EdgeOne Pages), values are baked in at build time. For Docker / SSR builds (`nuxt build`), runtime environment variables override them.
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `NUXT_PUBLIC_UMAMI_SCRIPT_URL` | Optional Umami analytics script URL (`https://`, `http://`, or root-relative `/`). Both script URL and website ID are required to inject the script. | Unset |
+| `NUXT_PUBLIC_UMAMI_WEBSITE_ID` | Optional Umami website ID. Both script URL and website ID are required to inject the script. | Unset |
+| `NUXT_PUBLIC_UPDATE_CHECK_URL` | Optional version manifest URL for update-available toasts (e.g., `/version.json` for same-origin static hosting). Refresh reloads static assets and cannot upgrade Docker images. | Unset |
+| `NUXT_PUBLIC_SITE_URL` | Optional public site origin/URL (e.g., `https://example.com`) used for canonical links, Open Graph/Twitter metadata, and `/sitemap.xml` (prerendered during `nuxt generate` when set at build time, served dynamically in SSR). | Unset |
 
 ### API access
 
@@ -303,7 +319,7 @@ Get credentials from your [Helodata](https://helodata.com?ref=deepresearchwebui2
 
 ## Local development
 
-The workspace is built with Nuxt 4, Vue 3, Nuxt UI, and TypeScript. Use pnpm 9 and a Node.js version supported by [`package.json`](package.json): `^22.23.4`, `^24.22.1`, or `>=26.12.1`.
+The workspace is built with Nuxt 4, Vue 3, Nuxt UI, and TypeScript. Use pnpm 10 and a Node.js version supported by [`package.json`](package.json): `^22.23.4`, `^24.22.1`, or `>=26.12.1`.
 
 ```bash
 pnpm install

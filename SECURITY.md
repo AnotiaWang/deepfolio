@@ -21,7 +21,7 @@ Report vulnerabilities privately using GitHub Private Vulnerability Reporting:
 
 When submitting a report, please include as much of the following as possible:
 
-- Affected version / commit and deployment mode (Browser Mode vs. Server Mode).
+- Affected version / commit and deployment mode (Client Mode vs. Server Mode).
 - A clear description of the issue and its potential impact.
 - Step-by-step reproduction instructions or a minimal proof of concept.
 - Any suggested remediation or workaround, if known.
@@ -30,7 +30,7 @@ When submitting a report, please include as much of the following as possible:
 
 Security reports are especially welcome for issues affecting:
 
-- **SSRF**: Server-side request forgery in search, crawling, MCP, model proxy, or other outbound fetch paths.
+- **SSRF**: Server-side request forgery in search, crawling, MCP, model proxy, or other outbound fetch paths. Operators running self-hosted `webrouter` or `firecrawl` instances should enforce network-level egress SSRF restrictions on their crawler service.
 - **Authentication & Access Control**: Bypasses or misconfigurations in Server Mode authentication, access tokens, or privileged endpoints.
 - **Secret Redaction**: Exposure of API keys, tokens, or credentials in API responses, error messages, logs, or exported artifacts.
 - **Client XSS**: Cross-site scripting via rendered Markdown, research reports, generated HTML/UI output, or untrusted external content.

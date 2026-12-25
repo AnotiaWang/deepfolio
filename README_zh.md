@@ -220,8 +220,10 @@ NUXT_WEB_SEARCH_API_BASE=http://127.0.0.1:8000/mcp
 | `NUXT_PUBLIC_SERVER_MODE` | 在服务端执行模型回合与工具调用。 | `false` |
 | `NUXT_ACCESS_PASSWORD` | 服务端受保护 API 的可选访问密码。 | 未设置 |
 | `NUXT_AGENT_MAX_CONCURRENT_REQUESTS` | 单个服务端进程允许的智能体回合与工具请求并发总数。超限时在 SSE 开始前返回 HTTP `429`。 | `8` |
-| `NUXT_PUBLIC_AGENT_TURN_TIMEOUT_MS` | 智能体回合超时（毫秒），两种模式均适用。 | `120000` |
-| `NUXT_PUBLIC_AGENT_TOOL_TIMEOUT_MS` | 智能体工具请求超时（毫秒），两种模式均适用。 | `300000` |
+| `NUXT_PUBLIC_AGENT_TURN_TIMEOUT_MS` | 智能体回合超时（毫秒），两种模式均适用。 | `300000` |
+| `NUXT_PUBLIC_AGENT_TOOL_TIMEOUT_MS` | 智能体工具请求超时（毫秒），两种模式均适用。 | `600000` |
+| `NUXT_PUBLIC_AGENT_REPORT_TIMEOUT_MS` | 智能体报告生成超时（毫秒），两种模式均适用。若仅设置了 `NUXT_PUBLIC_AGENT_TOOL_TIMEOUT_MS`，则回退至该值。 | `900000` |
+| `NUXT_PUBLIC_AGENT_IDLE_TIMEOUT_MS` | 智能体流式响应空闲超时（毫秒），两种模式均适用。 | `180000` |
 
 ### AI 服务商（服务端模式）
 
@@ -230,6 +232,7 @@ NUXT_WEB_SEARCH_API_BASE=http://127.0.0.1:8000/mcp
 | `NUXT_PUBLIC_AI_PROVIDER` | [AI 服务商标识](#支持的服务商)。 | `openai-compatible` |
 | `NUXT_PUBLIC_AI_PROTOCOL` | [AI API 协议](#ai-api-协议)：`auto`、`chat-completions` 或 `responses`。 | `auto` |
 | `NUXT_PUBLIC_AI_MODEL` | 所选服务商的模型 ID。 | `gpt-6-luna` |
+| `NUXT_PUBLIC_AI_EXTRACTOR_MODEL` | 可选：用于证据提取的更轻量/更快速模型 ID。留空时复用 `NUXT_PUBLIC_AI_MODEL`。 | 未设置 |
 | `NUXT_PUBLIC_AI_REASONING_EFFORT` | 模型支持时可设置推理强度。 | 服务商默认值 |
 | `NUXT_PUBLIC_AI_TEMPERATURE` | 可选的采样温度，须为非负有限数值，可以填 `0`。 | 服务商默认值 |
 | `NUXT_PUBLIC_AI_CONTEXT_SIZE` | 模型上下文长度，以 token 计。 | `256000` |
@@ -248,8 +251,10 @@ NUXT_WEB_SEARCH_API_BASE=http://127.0.0.1:8000/mcp
 | `NUXT_PUBLIC_TAVILY_SEARCH_TOPIC` | Tavily 搜索主题：`general`、`news` 或 `finance`。 | `general` |
 | `NUXT_PUBLIC_GOOGLE_PSE_ID` | Google 可编程搜索引擎 ID，使用 Google PSE 时必填。 | 未设置 |
 | `NUXT_WEB_SEARCH_API_KEY` | 仅服务端使用的搜索 API 密钥。免密钥服务是否可填见上方说明。 | 未设置 |
-| `NUXT_WEB_SEARCH_API_BASE` | 仅服务端使用，用于指定自托管 Firecrawl 或 fastCRW 的 API 基础地址。 | 服务商默认值 |
+| `NUXT_WEB_SEARCH_API_BASE` | 仅服务端使用，用于指定自托管 Firecrawl、fastCRW（`crw`）或 WebRouter（`webrouter`）的 API 基础地址。 | 服务商默认值 |
 | `NUXT_SEARCH_API_RESOLVE_LINKS` | 仅用于 SearchApi：将 `google.com/goto` 跳转链接解析为原始网址（设为 `true` 时启用），每次搜索最多增加 30 秒。 | `false` |
+
+> **自托管抓取服务安全提示：** DeepFolio 会在请求前后校验 URL，但自托管的 `webrouter` 与 `firecrawl` 会在其自身的爬虫/工作进程内发起出站请求。请在爬虫/工作进程层配置网络级出站 SSRF 防火墙（屏蔽回环、链路本地、元数据和私网 IP 段）。
 
 ### 代理变量（服务端模式）
 
@@ -257,6 +262,17 @@ NUXT_WEB_SEARCH_API_BASE=http://127.0.0.1:8000/mcp
 | ---------------- | -------------------------------------------- | ------------------------- |
 | `NUXT_PROXY_URL` | 可选的出站 HTTP 或 SOCKS 代理地址。          | 未设置                    |
 | `NUXT_NO_PROXY`  | 配置代理时需要直连的主机或域名，以逗号分隔。 | `localhost,127.0.0.1,::1` |
+
+### 统计、更新提示与 SEO（可选）
+
+以下四项默认均为空字符串（禁用），确保自托管和 Docker 实例不会向外部发送请求或输出硬编码的公网域名。静态 SSG 构建（`nuxt generate`，如 EdgeOne Pages）会在构建时写入这些值；Docker / SSR 构建（`nuxt build`）可通过运行时环境变量覆盖。
+
+| 变量名 | 用途 | 默认值 |
+| --- | --- | --- |
+| `NUXT_PUBLIC_UMAMI_SCRIPT_URL` | 可选的 Umami 统计脚本地址（支持 `https://`、`http://` 或 `/` 开头的同源相对路径）。需与 `NUXT_PUBLIC_UMAMI_WEBSITE_ID` 同时设置才会注入脚本。 | 未设置 |
+| `NUXT_PUBLIC_UMAMI_WEBSITE_ID` | 可选的 Umami 站点 ID。需与 `NUXT_PUBLIC_UMAMI_SCRIPT_URL` 同时设置才会注入脚本。 | 未设置 |
+| `NUXT_PUBLIC_UPDATE_CHECK_URL` | 可选的版本清单地址，用于前端新版本提示（同源静态托管建议设为 `/version.json`）。点击刷新仅重新加载静态资源，无法升级 Docker 镜像。 | 未设置 |
+| `NUXT_PUBLIC_SITE_URL` | 可选的公开站点地址/源站（如 `https://example.com`），用于 canonical 链接、Open Graph/Twitter 元数据及 `/sitemap.xml`（构建时设置会在 `nuxt generate` 中预渲染，SSR 下按运行时动态提供）。 | 未设置 |
 
 ### API 访问控制
 
@@ -303,7 +319,7 @@ docker run -p 3000:3000 \
 
 ## 本地开发
 
-工作台基于 Nuxt 4、Vue 3、Nuxt UI 和 TypeScript。使用 pnpm 9 和 [`package.json`](package.json) 支持的 Node.js 版本：`^22.23.4`、`^24.22.1` 或 `>=26.12.1`。
+工作台基于 Nuxt 4、Vue 3、Nuxt UI 和 TypeScript。使用 pnpm 10 和 [`package.json`](package.json) 支持的 Node.js 版本：`^22.23.4`、`^24.22.1` 或 `>=26.12.1`。
 
 ```bash
 pnpm install
