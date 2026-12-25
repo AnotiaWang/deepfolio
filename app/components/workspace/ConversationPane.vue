@@ -7,6 +7,7 @@
   } from '~~/shared/types/agent-thread'
   import { AGENT_BUDGET_PRESETS } from '~~/shared/types/agent-thread'
   import { toClientErrorMessage } from '~~/shared/utils/redact'
+  import { trackUmamiEvent } from '~~/shared/utils/public-telemetry'
   import { readClarificationReply, type AgentHarness } from '~/composables/useAgentHarness'
   import { learningsSignature } from '~/utils/markdown'
   import ActivityRail from './ActivityRail.vue'
@@ -238,8 +239,12 @@
     pendingSend = attempt
     try {
       await pendingSettings
+      const startingRun = !isRunning.value
       await sendOrQueue(text, {
         onAccepted() {
+          if (startingRun) {
+            trackUmamiEvent('research_start', { mode: config.isServerMode ? 'server' : 'client' })
+          }
           if (draft.value === submittedDraft) draft.value = ''
           pendingSend = undefined
           void nextTick(scrollToBottom)

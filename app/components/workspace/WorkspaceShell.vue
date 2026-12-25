@@ -3,7 +3,7 @@
   import { isExcludedSource } from '~~/lib/core/research-blackboard'
   import type { ResearchGraphNode, ResearchGraphSnapshot } from '~~/shared/types/agent-thread'
   import type { ResearchLearning } from '~~/shared/types/research-session'
-  import { resolveUpdateCheckUrl } from '~~/shared/utils/public-telemetry'
+  import { resolveUpdateCheckUrl, trackUmamiEvent } from '~~/shared/utils/public-telemetry'
   import { toClientErrorMessage } from '~~/shared/utils/redact'
   import { normalizeReadableUrl } from '~~/shared/utils/source-url'
   import ArtifactPane from './ArtifactPane.vue'
@@ -133,6 +133,12 @@
     },
   )
   onBeforeUnmount(() => clearTimeout(highlightTimer))
+  watch(
+    () => config.showConfigManager,
+    (open, previous) => {
+      if (open && !previous) trackUmamiEvent('open_settings')
+    },
+  )
 
   const writingReportCallId = computed(() => {
     const latest = thread.value?.messages.at(-1)

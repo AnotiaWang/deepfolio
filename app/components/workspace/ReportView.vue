@@ -9,6 +9,7 @@
   } from '~~/shared/genui/index'
   import type { ReportVersion } from '~~/shared/types/agent-thread'
   import type { ResearchLearning } from '~~/shared/types/research-session'
+  import { trackUmamiEvent } from '~~/shared/utils/public-telemetry'
   import GenUIRenderer from '~/components/genui/GenUIRenderer.vue'
   import {
     appendReportSources,
@@ -369,6 +370,7 @@
     try {
       await navigator.clipboard.writeText(exportMarkdown.value)
       copied.value = true
+      trackUmamiEvent('report_export', { format: 'copy' })
       clearTimeout(copyTimer)
       copyTimer = setTimeout(() => (copied.value = false), 1500)
     } catch {
@@ -387,6 +389,7 @@
       anchor.download = `deepfolio-report-${date}.md`
       document.body.appendChild(anchor)
       anchor.click()
+      trackUmamiEvent('report_export', { format: 'markdown' })
     } catch {
       showExportFailure()
     } finally {
@@ -398,6 +401,7 @@
   function printReport() {
     try {
       window.print()
+      trackUmamiEvent('report_export', { format: 'pdf' })
     } catch {
       showExportFailure()
     }

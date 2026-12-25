@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import type { ConfigManagerSection } from '~/stores/config'
+  import { trackUmamiEvent } from '~~/shared/utils/public-telemetry'
 
   const examples = ['homeHeating', 'hybridWork', 'cityTrees'] as const
 
@@ -29,6 +30,11 @@
   function openSettings(section: ConfigManagerSection) {
     config.configManagerSection = section
     emit('open-settings')
+  }
+
+  function pickExample(prompt: string) {
+    trackUmamiEvent('pick_example')
+    emit('pick-example', prompt)
   }
 </script>
 
@@ -90,7 +96,7 @@
         :key="example"
         type="button"
         class="rounded-full border border-[var(--ws-border-strong)] bg-[var(--ws-surface)] px-3 py-1.5 text-xs text-[var(--ws-ink-secondary)] transition-colors hover:border-[var(--ws-ink)]/30 hover:text-[var(--ws-ink)]"
-        @click="emit('pick-example', $t(`researchTopic.examples.${example}.prompt`))"
+        @click="pickExample($t(`researchTopic.examples.${example}.prompt`))"
       >
         {{ $t(`researchTopic.examples.${example}.label`) }}
       </button>

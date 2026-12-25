@@ -8,9 +8,9 @@
 
 <script setup lang="ts">
   import { en, ko, nl, zh_cn } from '@nuxt/ui/locale'
-  import { resolveUmamiScriptTag } from '~~/shared/utils/public-telemetry'
+  import { buildSeoHeadMeta, resolveUmamiScriptTag } from '~~/shared/utils/public-telemetry'
 
-  const { locale } = useI18n()
+  const { locale, t } = useI18n()
   const runtimeConfig = useRuntimeConfig()
   const uiLocales = { en, ko, nl, zh: zh_cn } as const
   const uiLocale = computed(() => uiLocales[locale.value as keyof typeof uiLocales] ?? en)
@@ -20,16 +20,29 @@
     version: runtimeConfig.public.version,
   })
 
+  const seoTitle = 'DeepFolio — Open-source Deep Research Workbench'
+  const seoDescription = computed(
+    () => t('index.projectDescription').split('\n')[0]?.trim() || seoTitle,
+  )
+  const seoHead = computed(() =>
+    buildSeoHeadMeta({
+      title: seoTitle,
+      description: seoDescription.value,
+      siteUrl: runtimeConfig.public.siteUrl,
+    }),
+  )
+
   useHead({
     htmlAttrs: {
       lang: () => uiLocale.value.code,
     },
-    title: 'DeepFolio',
-    meta: [{ name: 'description', content: 'DeepFolio — Open-source Deep Research Workbench' }],
-    link: [
+    title: seoTitle,
+    meta: () => seoHead.value.meta,
+    link: () => [
       { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
       { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg', sizes: 'any' },
       { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
+      ...seoHead.value.link,
     ],
     script: umamiScriptTag ? [umamiScriptTag] : [],
   })
