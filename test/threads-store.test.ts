@@ -214,6 +214,7 @@ it('accepts a matching runId across clock skew and rejects a stale runId', async
   await a.checkpointThread(terminal)
   a.endThreadRun(created.id)
   assert.equal(await request, 'done')
+  await setImmediate()
 
   // Run #2: reject stale runId from Run #1 and future skew > 5s; accept negative skew (-6s).
   const remote = new Channel()

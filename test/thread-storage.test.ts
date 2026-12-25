@@ -453,7 +453,6 @@ it('debounces after an ordinary in-flight write and fast-clones only the latest 
   const put = storage.putThread
   const releaseFirst = Promise.withResolvers<void>()
   const written = t.mock.fn()
-  const stringify = t.mock.method(JSON, 'stringify')
   const puts: string[] = []
   storage.putThread = async (snapshot) => {
     puts.push(snapshot.title)
@@ -462,14 +461,18 @@ it('debounces after an ordinary in-flight write and fast-clones only the latest 
   }
   const coordinator = new ThreadWriteCoordinator(storage, { onWritten: written })
   const immutable = (title: string) => Object.freeze(thread('one', title))
+  const first = immutable('first')
+  const dropped = immutable('dropped')
+  const latest = immutable('latest')
+  const stringify = t.mock.method(JSON, 'stringify')
 
-  coordinator.schedule(immutable('first'), true)
+  coordinator.schedule(first, true)
   t.mock.timers.tick(400)
   await setImmediate()
   assert.deepEqual(puts, ['first'])
   assert.equal(written.mock.callCount(), 0)
-  coordinator.schedule(immutable('dropped'), true)
-  coordinator.schedule(immutable('latest'), true)
+  coordinator.schedule(dropped, true)
+  coordinator.schedule(latest, true)
 
   releaseFirst.resolve()
   await setImmediate()

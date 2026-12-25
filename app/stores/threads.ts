@@ -256,9 +256,10 @@ export const useThreadsStore = defineStore('threads', () => {
         return
       if (!stored) removeRecord(threadId)
       else {
-        if (stored.status === 'running' && typeof notice.runId === 'string' && notice.runId) {
-          remoteRunIds.set(threadId, notice.runId)
-        } else if (notice.runId === '' || stored.status !== 'running') {
+        const runId = notice.type === 'upsert' ? notice.runId : undefined
+        if (stored.status === 'running' && typeof runId === 'string' && runId) {
+          remoteRunIds.set(threadId, runId)
+        } else if (runId === '' || stored.status !== 'running') {
           remoteRunIds.delete(threadId)
         }
         upsert(stored)
