@@ -2,16 +2,28 @@
   import type { NuxtError } from '#app'
   import { toClientErrorMessage } from '~~/shared/utils/redact'
 
+  const FALLBACK_COPY = {
+    'appError.title': 'Something went wrong',
+    'appError.description': 'An unexpected error occurred. You can return to the home screen.',
+    'appError.backHome': 'Back to home',
+  } as const
+
   const props = defineProps<{
     error: NuxtError
   }>()
 
-  const { t } = useI18n()
+  let translate: (key: keyof typeof FALLBACK_COPY) => string = (key) => FALLBACK_COPY[key]
+  try {
+    const i18n = useI18n()
+    translate = (key) => (i18n.te(key) ? i18n.t(key) : FALLBACK_COPY[key])
+  } catch {
+    // Error page may render before @nuxtjs/i18n finishes installing.
+  }
 
   const statusCode = computed(() => props.error?.statusCode || 500)
   const safeMessage = computed(() => {
     const raw = props.error?.statusMessage || props.error?.message || ''
-    return raw ? toClientErrorMessage(raw) : t('appError.description')
+    return raw ? toClientErrorMessage(raw) : translate('appError.description')
   })
 
   function handleRecover() {
@@ -39,7 +51,7 @@
             {{ statusCode }}
           </p>
           <h1 class="text-lg font-semibold leading-tight text-[var(--ws-ink)]">
-            {{ t('appError.title') }}
+            {{ translate('appError.title') }}
           </h1>
         </div>
       </div>
@@ -48,7 +60,7 @@
       </p>
       <div class="flex justify-end">
         <UButton color="primary" icon="i-lucide-arrow-left" @click="handleRecover">
-          {{ t('appError.backHome') }}
+          {{ translate('appError.backHome') }}
         </UButton>
       </div>
     </section>

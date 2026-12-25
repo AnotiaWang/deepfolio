@@ -146,6 +146,15 @@ export const useThreadsStore = defineStore('threads', () => {
     return activeRunWrite
   }
 
+  function clearActiveRunId(threadId: string, expectedRunId: string) {
+    const write = activeRunWrite.then(async () => {
+      const current = await storage.getMeta<string>(activeRunKey(threadId))
+      if (current === expectedRunId) await storage.setMeta(activeRunKey(threadId), '')
+    })
+    activeRunWrite = write.catch(reportPersistenceError)
+    return activeRunWrite
+  }
+
   function reportPersistenceError(error: unknown) {
     persistenceError.value =
       error instanceof Error ? error.message : 'Thread storage is unavailable.'
@@ -424,7 +433,15 @@ export const useThreadsStore = defineStore('threads', () => {
                 reportPersistenceError(error)
                 return undefined
               })
-              if (typeof runId === 'string' && runId) remoteRunIds.set(id, runId)
+              if (
+                typeof runId === 'string' &&
+                runId &&
+                getThread(id)?.status === 'running' &&
+                !owners.has(id) &&
+                !remoteRunIds.has(id)
+              ) {
+                remoteRunIds.set(id, runId)
+              }
             }
           }),
       )
@@ -481,7 +498,7 @@ export const useThreadsStore = defineStore('threads', () => {
         const runId = createRuntimeId()
         await saveActiveRunId(threadId, runId)
         if (disposed || removed.has(threadId) || getThread(threadId) !== thread) {
-          void saveActiveRunId(threadId, '')
+          await clearActiveRunId(threadId, runId)
           return
         }
         return new Promise<void>((release) => {
@@ -502,8 +519,8 @@ export const useThreadsStore = defineStore('threads', () => {
   function endThreadRun(threadId: string): void {
     const owner = owners.get(threadId)
     owners.delete(threadId)
-    if (owner) void saveActiveRunId(threadId, '')
-    owner?.release()
+    if (!owner) return
+    void clearActiveRunId(threadId, owner.runId).finally(() => owner.release())
   }
 
   function publishThread(snapshot: ResearchThread, immutable = false): void {

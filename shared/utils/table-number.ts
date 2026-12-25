@@ -14,7 +14,7 @@ function getLocaleSeparators(locale?: string): LocaleSeparators {
   let group = ','
   try {
     const formatter = new Intl.NumberFormat(locale?.trim() || undefined)
-    const parts = formatter.formatToParts(1234.5)
+    const parts = formatter.formatToParts(123456.5)
     decimal = parts.find((part) => part.type === 'decimal')?.value ?? decimal
     group = parts.find((part) => part.type === 'group')?.value ?? group
   } catch {
@@ -30,15 +30,28 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+function isValidGroupedInteger(value: string, groupSep: string): boolean {
+  const escaped = escapeRegExp(groupSep)
+  const groupPattern =
+    groupSep === ','
+      ? new RegExp(`^\\d{1,3}(?:${escaped}\\d{2,3})*${escaped}\\d{3}$`)
+      : new RegExp(`^\\d{1,3}(?:${escaped}\\d{3})+$`)
+  return groupPattern.test(value)
+}
+
 function normalizeInput(raw: string): { sign: string; digits: string } | null {
   const trimmed = raw.trim()
   if (!trimmed || trimmed === '—' || trimmed === '–' || trimmed === '-') return null
 
-  const normalized = trimmed.replaceAll('−', '-').replace(/[\p{Sc}%]/gu, '')
+  const normalized = trimmed
+    .replaceAll('−', '-')
+    .replace(/^[\p{Sc}%\s]+/u, '')
+    .replace(/[\p{Sc}%\s]+$/u, '')
+    .replace(/^([+-])\s*[\p{Sc}%\s]+/u, '$1')
   const compact = normalized.replace(/\s+/g, '')
   if (!compact) return null
 
-  // Allow a single leading sign; reject internal signs or any non-numeric text.
+  // Allow a single leading sign; reject internal signs, symbols, or any non-numeric text.
   const match = compact.match(/^([+-]?)(\d[\d.,]*|[.,]\d+)$/)
   if (!match) return null
 
@@ -87,15 +100,20 @@ export function parseTableNumber(value: unknown, locale?: string): number | null
     const decimalCount = decimalSep === '.' ? dots : commas
     const intPart = digits.slice(0, decimalIndex)
     const fracPart = digits.slice(decimalIndex + 1)
-    if (decimalCount !== 1 || !fracPart || fracPart.includes(groupSep)) return null
+    if (
+      decimalCount !== 1 ||
+      !fracPart ||
+      fracPart.includes(groupSep) ||
+      !isValidGroupedInteger(intPart, groupSep)
+    ) {
+      return null
+    }
     canonical = `${intPart.replaceAll(groupSep, '')}.${fracPart}`
   } else {
     const sep = dots > 0 ? '.' : ','
     const count = dots + commas
     if (count > 1) {
-      const escaped = escapeRegExp(sep)
-      const groupPattern = new RegExp(`^\\d{1,3}(?:${escaped}\\d{2,3})*${escaped}\\d{3}$`)
-      if (!groupPattern.test(digits)) return null
+      if (!isValidGroupedInteger(digits, sep)) return null
       canonical = digits.replaceAll(sep, '')
     } else {
       const sepIndex = digits.indexOf(sep)

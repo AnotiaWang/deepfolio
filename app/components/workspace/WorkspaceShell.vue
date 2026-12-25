@@ -109,7 +109,11 @@
     (description) => {
       if (description) {
         persistenceBannerDismissed.value = false
-        toast.add({ description, color: 'warning', icon: 'i-lucide-database' })
+        toast.add({
+          description: toClientErrorMessage(description),
+          color: 'warning',
+          icon: 'i-lucide-database',
+        })
       }
     },
   )

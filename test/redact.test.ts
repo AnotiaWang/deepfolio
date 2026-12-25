@@ -71,6 +71,8 @@ describe('secret redaction', () => {
   it('leaves ordinary text alone', () => {
     const text = 'The model returned invalid JSON after 3 attempts.'
     assert.equal(redactSecrets(text), text)
+    assert.equal(redactSecrets('reauthorization: failed'), 'reauthorization: failed')
+    assert.equal(redactSecrets('authorization:\nhello world'), 'authorization:\nhello world')
   })
 
   it('truncates long text so an upstream body cannot be reflected wholesale', () => {

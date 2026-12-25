@@ -1,3 +1,8 @@
+<script lang="ts">
+  import { defineAsyncComponent } from 'vue'
+  const AsyncGraphView = defineAsyncComponent(() => import('./GraphView.vue'))
+</script>
+
 <script setup lang="ts">
   import type {
     ReportVersion,
@@ -70,11 +75,11 @@
   let lastReportScan = -Infinity
   let reportIndexDirty = false
   let indexedWhileStreaming = false
-  const GraphView = defineAsyncComponent(() => import('./GraphView.vue'))
+  const GraphView = AsyncGraphView
   const graphView = useTemplateRef<InstanceType<typeof GraphViewComponent>>('graphView')
   const pendingFocusNodeId = ref<string | null>(null)
   watch(graphView, (instance) => {
-    if (!instance || !pendingFocusNodeId.value) return
+    if (!instance || !pendingFocusNodeId.value || props.activeTab !== 'graph') return
     const nodeId = pendingFocusNodeId.value
     pendingFocusNodeId.value = null
     void instance.focusNode(nodeId)
@@ -84,6 +89,7 @@
     () => props.activeTab,
     (tab) => {
       if (tab === 'graph') graphVisited.value = true
+      else pendingFocusNodeId.value = null
     },
   )
   const showingDraft = computed(
@@ -183,6 +189,10 @@
     focusNode: async (nodeId: string) => {
       pendingFocusNodeId.value = nodeId
       await nextTick()
+      if (props.activeTab !== 'graph') {
+        pendingFocusNodeId.value = null
+        return
+      }
       if (graphView.value) {
         const targetId = pendingFocusNodeId.value
         pendingFocusNodeId.value = null

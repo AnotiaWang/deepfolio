@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import axios, { AxiosError } from 'axios'
 import { isContextKeyError } from '../lib/core/context-search.ts'
 import { isExaKeyError } from '../lib/core/exa-search.ts'
+import { requestFirecrawl } from '../lib/core/firecrawl-request.ts'
 import { isSearchApiKeyError } from '../lib/core/searchapi-search.ts'
 import { isTinyFishKeyError } from '../lib/core/tinyfish-search.ts'
 import {
@@ -473,6 +474,98 @@ it('enforces maxRedirects: 0 and strips API keys on Firecrawl axios errors', asy
   })
 })
 
+it('redacts non-prefixed keys and strips arbitrary details from Firecrawl HTTP errors', async (t) => {
+  const previousAdapter = axios.defaults.adapter
+  t.after(() => {
+    axios.defaults.adapter = previousAdapter
+  })
+  const secret = 'custom-selfhosted-token-99'
+  axios.defaults.adapter = async (config) => ({
+    status: 429,
+    statusText: 'Too Many Requests',
+    headers: {},
+    config,
+    data: {
+      success: false,
+      error: `Rejected token ${secret}`,
+      details: { retryAfterSeconds: 12, leakedHeader: `Bearer ${secret}` },
+    },
+  })
+  await assert.rejects(
+    requestFirecrawl('https://firecrawl.example.com', secret, 'search', { query: 'test' }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error)
+      assert.equal(error.message.includes(secret), false)
+      assert.equal(error.message.includes('[redacted]'), true)
+      const details = (error as { details?: Record<string, unknown> }).details
+      assert.deepEqual(details, { retryAfterSeconds: 12 })
+      assert.equal(JSON.stringify(error).includes(secret), false)
+      return true
+    },
+  )
+})
+
+it('rejects unreadable finalUrl in Tavily and Firecrawl readSource and omits blank Firecrawl finalUrl', async (t) => {
+  const previousAdapter = axios.defaults.adapter
+  t.after(() => {
+    axios.defaults.adapter = previousAdapter
+  })
+  axios.defaults.adapter = async (config) => ({
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+    data: {
+      results: [{ url: 'javascript:alert(1)', raw_content: 'Bad' }],
+    },
+  })
+  assert.equal(
+    await createReadSource({ provider: 'tavily', apiKey: 'tvly-test-key' })!(
+      'https://example.com',
+      {},
+    ),
+    undefined,
+  )
+  axios.defaults.adapter = async (config) => ({
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+    data: {
+      success: true,
+      data: { markdown: '# Body', metadata: { sourceURL: 'javascript:alert(1)' } },
+    },
+  })
+  assert.equal(
+    await createReadSource({ provider: 'firecrawl', apiKey: 'fc-test-key' })!(
+      'https://example.com',
+      {},
+    ),
+    undefined,
+  )
+  axios.defaults.adapter = async (config) => ({
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+    data: {
+      success: true,
+      data: { markdown: '# Body', metadata: { sourceURL: '   ', title: 'No Final URL' } },
+    },
+  })
+  const page = await createReadSource({ provider: 'firecrawl', apiKey: 'fc-test-key' })!(
+    'https://example.com',
+    {},
+  )
+  assert.deepEqual(page, {
+    url: 'https://example.com',
+    title: 'No Final URL',
+    content: '# Body',
+    sourceType: 'page',
+  })
+  assert.equal('finalUrl' in page!, false)
+})
+
 it('passes cancellation to Tavily search and extraction HTTP requests', async (t) => {
   const previousAdapter = axios.defaults.adapter
   t.after(() => {
@@ -632,6 +725,14 @@ it('scrapes Firecrawl markdown using the configured API base', async () => {
       content: 'Official body',
       sourceType: 'page',
     })
+    assert.deepEqual(
+      mapFirecrawlResults([
+        { url: 'javascript:alert(1)', description: 'bad' },
+        { url: 'file:///etc/passwd', description: 'bad' },
+        { url: 'https://example.com/good', description: 'good' },
+      ]).map((r) => r.url),
+      ['https://example.com/good'],
+    )
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -2250,6 +2351,11 @@ describe('search-request helpers', () => {
     const redacted = redactProviderText(`  ${'a'.repeat(295)}${secret}tail  `, secret)
     assert.equal(redacted.includes(secret), false)
     assert.equal(redacted.length, 300)
+    const encodedKey = 'AIzaSy+abc/def=123'
+    assert.equal(
+      redactProviderText(`url?key=${encodeURIComponent(encodedKey)}`, encodedKey),
+      'url?key=[redacted]',
+    )
     assert.equal(clampMaxResults(undefined, 3), 3)
     assert.equal(clampMaxResults(NaN, 3), 3)
     assert.equal(clampMaxResults(0, 20), 1)

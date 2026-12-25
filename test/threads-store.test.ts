@@ -285,6 +285,46 @@ it('accepts a matching runId across clock skew and rejects a stale runId', async
   remote.close()
 })
 
+it('does not let a late endThreadRun clear overwrite a newer active runId', async (t) => {
+  const { messages } = browser(t)
+  const a = tab(t)
+  const b = tab(t)
+  const c = tab(t)
+  const created = await a.createThread()
+  const running = { ...created, status: 'running' as const }
+  const terminal = { ...running, status: 'interrupted' as const }
+
+  assert.equal(await a.beginThreadRun(created.id, () => {}), true)
+  a.publishThread(running)
+  await a.checkpointThread(running)
+  a.publishThread(terminal)
+  await a.checkpointThread(terminal)
+  a.endThreadRun(created.id)
+  // After Tab A ends Run #1, Tab B acquires the lock and starts Run #2; verify a fresh tab C
+  // hydrates Run #2's active runId (never overwritten by an empty string from Run #1's clear).
+  await setImmediate()
+  await b.init()
+  assert.equal(await b.beginThreadRun(created.id, () => {}), true)
+  b.publishThread(running)
+  await b.checkpointThread(running)
+  await setImmediate()
+
+  const activeRunId = messages.findLast(
+    ({ type, runId }) => type === 'upsert' && typeof runId === 'string' && runId.length > 0,
+  )?.runId
+  assert.ok(activeRunId)
+  await c.init()
+  const stopC = c.requestThreadStop(created.id)
+  await setImmediate()
+  const stopMsg = messages.findLast(({ type }) => type === 'request-stop')
+  assert.equal(stopMsg?.runId, activeRunId)
+  b.publishThread(terminal)
+  await b.checkpointThread(terminal)
+  b.endThreadRun(created.id)
+  assert.equal(await stopC, 'done')
+  await setImmediate()
+})
+
 it('leaves a still-locked thread running when cross-tab messaging is unavailable', async (t) => {
   browser(t, false)
   const a = tab(t)

@@ -12,6 +12,25 @@ interface FirecrawlResponse<T> {
   details?: { state?: string; retryAfterSeconds?: number }
 }
 
+function extractRetryAfterDetails(source: unknown): Record<string, number> | undefined {
+  if (!source || typeof source !== 'object') return undefined
+  const record = source as Record<string, unknown>
+  const out: Record<string, number> = {}
+  for (const field of [
+    'retryAfterMs',
+    'retryAfterSeconds',
+    'retry_after_seconds',
+    'retryAfter',
+    'retry_after',
+  ]) {
+    const value = record[field]
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      out[field] = value
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 /** Use the HTTP transport directly so cancellation and Retry-After reach the limiter. */
 export async function requestFirecrawl<T>(
   apiBase: string,
@@ -74,9 +93,12 @@ export async function requestFirecrawl<T>(
       }
     }
 
-    throw Object.assign(
-      new Error(data?.error || data?.message || `Firecrawl ${endpoint} failed: HTTP ${status}`),
-      { status, details: data?.details ?? data, response: { status, headers } },
-    )
+    const detail = redactProviderText(data?.error || data?.message, key)
+    const retryDetails = extractRetryAfterDetails(data?.details ?? data)
+    throw Object.assign(new Error(detail || `Firecrawl ${endpoint} failed: HTTP ${status}`), {
+      status,
+      ...(retryDetails ? { details: retryDetails } : {}),
+      response: { status, headers },
+    })
   }
 }

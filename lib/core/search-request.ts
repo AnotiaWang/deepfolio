@@ -54,8 +54,12 @@ export function appendSiteClause(query: string, domains?: readonly string[]): st
  */
 export function redactProviderText(value: unknown, apiKey: string): string {
   if (typeof value !== 'string') return ''
-  const trimmed = value.trim()
-  const redacted = apiKey ? trimmed.replaceAll(apiKey, '[redacted]') : trimmed
+  let redacted = value.trim()
+  if (apiKey) {
+    redacted = redacted.replaceAll(apiKey, '[redacted]')
+    const encoded = encodeURIComponent(apiKey)
+    if (encoded !== apiKey) redacted = redacted.replaceAll(encoded, '[redacted]')
+  }
   return redacted.slice(0, MAX_ERROR_TEXT_LENGTH)
 }
 

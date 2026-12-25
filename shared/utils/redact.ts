@@ -13,7 +13,7 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   // Unquoted header dumps: `Authorization: Bearer abc`, `x-api-key: abc`
   [
-    /("?(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|x-auth-token)"?\s*[:=]\s*"?)(?:(?:Bearer|Basic|Token)\s+)?[^\s"',}]+/gi,
+    /("?\b(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|x-auth-token)"?[ \t]*[:=][ \t]*"?)(?:(?:Bearer|Basic|Token)[ \t]+)?[^\s"',}]+/gi,
     '$1[redacted]',
   ],
   // Authorization header echoes: "Bearer sk-...", "Basic dXNlcjo="

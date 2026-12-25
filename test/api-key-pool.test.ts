@@ -244,5 +244,26 @@ describe('ApiKeyPool', () => {
     assert.deepEqual(files, ['keypool_test.json'])
     const saved = JSON.parse(readFileSync(cacheFile(), 'utf8'))
     assert.equal(saved.keys[0].errorCount, 1)
+
+    // Negative currentIndex in persisted cache resets safely to 0.
+    saved.currentIndex = -3
+    writeFileSync(cacheFile(), JSON.stringify(saved))
+    const recovered = new ApiKeyPool(['atomic-one', 'atomic-two'], 'test', cacheDir)
+    assert.equal(recovered.getNextKey(), 'atomic-one')
+    await recovered.flush()
+  })
+
+  it('replaces stale provider pool entries and cancels pending persists on key rotation', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const first = getApiKeyPool('rotate-cancel-test', 'old-key-1, old-key-2')
+    first.markKeyError('old-key-1')
+    const rotated = getApiKeyPool('rotate-cancel-test', 'new-key-1, new-key-2')
+    assert.notEqual(rotated, first)
+    // Calling again with the original keyset returns a fresh pool because only one entry per provider is kept.
+    const replacedAgain = getApiKeyPool('rotate-cancel-test', 'old-key-1, old-key-2')
+    assert.notEqual(replacedAgain, first)
+    t.mock.timers.tick(2_000)
+    await replacedAgain.flush()
+    await rotated.flush()
   })
 })

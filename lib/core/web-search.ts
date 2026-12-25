@@ -189,7 +189,7 @@ export function mapFirecrawlResults(
     const r = item as FirecrawlDocument & FirecrawlSearchResultWeb & FirecrawlSearchResultNews
     const url = r.url ?? r.metadata?.sourceURL
     const content = r.markdown || r.snippet || r.description
-    if (!url || !content) return []
+    if (!url || !isReadableUrl(url) || !content) return []
     return [
       {
         content,
@@ -854,6 +854,7 @@ export function createReadSource(config: WebSearchConfig): ReadSourceFunction | 
       const result = response.results[0]
       if (!result?.raw_content) return undefined
       const finalUrl = trimmedString(result.url)
+      if (finalUrl && !isReadableUrl(finalUrl)) return undefined
       return {
         url,
         ...(finalUrl ? { finalUrl } : {}),
@@ -881,9 +882,11 @@ export function createReadSource(config: WebSearchConfig): ReadSourceFunction | 
         signal,
       )
       if (!result?.markdown) return undefined
+      const finalUrl = trimmedString(result.metadata?.sourceURL)
+      if (finalUrl && !isReadableUrl(finalUrl)) return undefined
       return {
         url,
-        finalUrl: result.metadata?.sourceURL ?? url,
+        ...(finalUrl ? { finalUrl } : {}),
         title: result.metadata?.title,
         content: result.markdown,
         sourceType: 'page',

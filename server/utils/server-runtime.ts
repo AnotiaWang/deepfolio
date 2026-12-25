@@ -166,7 +166,7 @@ const fixedReadEndpoints: Partial<Record<ConfigWebSearchProvider, string>> = {
 }
 
 const QUOTA_EXHAUSTED_RE =
-  /(?:quota|credits?|usage[_\s]limit)\s*[_\s-]\s*(?:exceeded|exhausted|depleted|reached)|(?:insufficient|exhausted|depleted)\s+(?:quota|credits?|balance|funds)|quota_exceeded/i
+  /(?:quota|credits?|usage[_\s]limit)[_\s-]+(?:exceeded|exhausted|depleted|reached)|(?:insufficient|exhausted|depleted)\s+(?:quota|credits?|balance|funds)|quota_exceeded/i
 
 function isLegacyProviderKeyError(
   provider: 'tavily' | 'google-pse' | 'youcom' | 'serply' | 'keenable',

@@ -73,6 +73,7 @@ export class ApiKeyPool {
   private readonly cacheFilePath: string
   private readonly providerName: string
   private persistTimer: ReturnType<typeof setTimeout> | undefined
+  private persistChain: Promise<void> = Promise.resolve()
   private readonly now: () => number
 
   constructor(
@@ -124,7 +125,8 @@ export class ApiKeyPool {
       // Files written before cooldowns existed have no expiry: probe those keys again.
       state.disabledUntil = Number.isFinite(entry.disabledUntil) ? entry.disabledUntil! : 0
     }
-    this.currentIndex = Number.isInteger(saved.currentIndex) ? saved.currentIndex : 0
+    this.currentIndex =
+      Number.isInteger(saved.currentIndex) && saved.currentIndex >= 0 ? saved.currentIndex : 0
   }
 
   private schedulePersist() {
@@ -136,15 +138,25 @@ export class ApiKeyPool {
     this.persistTimer.unref?.()
   }
 
+  /** Cancels any scheduled debounced write without persisting stale state. */
+  cancelPendingPersist() {
+    if (!this.persistTimer) return
+    clearTimeout(this.persistTimer)
+    this.persistTimer = undefined
+  }
+
   /** Writes any pending state immediately. */
   async flush() {
-    if (!this.persistTimer) return
+    if (!this.persistTimer) {
+      await this.persistChain
+      return
+    }
     clearTimeout(this.persistTimer)
     this.persistTimer = undefined
     await this.persist()
   }
 
-  private async persist() {
+  private persist(): Promise<void> {
     const state: PersistedPoolState = {
       currentIndex: this.currentIndex,
       keys: this.keys.map(({ key, active, errorCount, disabledUntil }) => ({
@@ -159,14 +171,18 @@ export class ApiKeyPool {
       dir,
       `.${path.basename(this.cacheFilePath)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`,
     )
-    try {
-      await fs.promises.mkdir(dir, { recursive: true })
-      await fs.promises.writeFile(tmpPath, JSON.stringify(state, null, 2), { mode: 0o600 })
-      await fs.promises.rename(tmpPath, this.cacheFilePath)
-    } catch (error: any) {
-      await fs.promises.unlink(tmpPath).catch(() => {})
-      console.error(`[ApiKeyPool] Could not write ${this.cacheFilePath}.`, error?.message)
-    }
+    const write = this.persistChain.then(async () => {
+      try {
+        await fs.promises.mkdir(dir, { recursive: true })
+        await fs.promises.writeFile(tmpPath, JSON.stringify(state, null, 2), { mode: 0o600 })
+        await fs.promises.rename(tmpPath, this.cacheFilePath)
+      } catch (error: any) {
+        await fs.promises.unlink(tmpPath).catch(() => {})
+        console.error(`[ApiKeyPool] Could not write ${this.cacheFilePath}.`, error?.message)
+      }
+    })
+    this.persistChain = write
+    return write
   }
 
   /** Re-enables keys whose cooldown expired; one more failure disables them again. */
@@ -286,16 +302,16 @@ export function parseApiKeys(envValue: string | undefined, envName: string): str
   return keys
 }
 
-const pools = new Map<string, ApiKeyPool>()
+const pools = new Map<string, { fingerprint: string; pool: ApiKeyPool }>()
 
-/** One pool per provider + normalized keyset fingerprint for the lifetime of the process. */
+/** One active pool per provider; rotates cleanly when the normalized keyset fingerprint changes. */
 export function getApiKeyPool(providerName: string, rawKeys: string | undefined) {
   const keys = parseApiKeys(rawKeys, 'NUXT_WEB_SEARCH_API_KEY')
-  const cacheKey = `${providerName}:${keysetFingerprint(keys)}`
-  let pool = pools.get(cacheKey)
-  if (!pool) {
-    pool = new ApiKeyPool(keys, providerName)
-    pools.set(cacheKey, pool)
-  }
+  const nextFingerprint = keysetFingerprint(keys)
+  const existing = pools.get(providerName)
+  if (existing && existing.fingerprint === nextFingerprint) return existing.pool
+  existing?.pool.cancelPendingPersist()
+  const pool = new ApiKeyPool(keys, providerName)
+  pools.set(providerName, { fingerprint: nextFingerprint, pool })
   return pool
 }
