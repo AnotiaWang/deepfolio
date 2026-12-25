@@ -149,6 +149,22 @@ it('guards provider reads on both sides and withholds bodies redirected to non-p
   assert.equal(calls, 0)
   await assert.rejects(readSource('https://8.8.8.8/report', {}), SsrfBlockedError)
   assert.equal(calls, 1)
+
+  for (const blockedFinalUrl of [
+    'http://[::1]/secret',
+    'http://169.254.169.254/latest/meta-data/',
+    'http://10.0.0.5/internal',
+  ]) {
+    const redirected = wrapReadSourceWithSsrfGuard(
+      async (url) => ({ url, finalUrl: blockedFinalUrl, content: 'must be withheld' }),
+      null,
+    )
+    await assert.rejects(
+      redirected('https://8.8.8.8/report', {}),
+      SsrfBlockedError,
+      blockedFinalUrl,
+    )
+  }
 })
 
 it('checks DNS for a provider-reported final hostname before returning the source body', async (t) => {

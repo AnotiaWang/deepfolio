@@ -1,8 +1,16 @@
-import { abortable, isAbortError, throwIfAborted } from '~~/shared/utils/abort'
+import { abortable, throwIfAborted } from '~~/shared/utils/abort'
 import type { ReadSourceFunction } from '~~/lib/core/read-source'
-import { createSearchRequestSignal } from '~~/lib/core/search-request'
+import {
+  createSearchRequestSignal,
+  readHeaderApiKey,
+  redactProviderText,
+  rethrowSanitizedSearchError,
+  SearchProviderHttpError,
+  trimmedString,
+} from '~~/lib/core/search-request'
 import type { WebSearchConfig, WebSearchOptions } from '~~/lib/core/web-search'
 import type { SearchLimitation } from '~~/shared/utils/search-plan'
+import { isReadableUrl } from '~~/shared/utils/source-url'
 import type { WebSearchResult } from '~~/shared/types/types'
 
 /**
@@ -37,11 +45,6 @@ export interface KeenableFilters {
   published_before?: string
 }
 
-/** Keeps the HTTP status so the server key pool can tell key failures from outages. */
-function httpError(message: string, status: number) {
-  return Object.assign(new Error(message), { status })
-}
-
 function headers(apiKey?: string): Record<string, string> {
   return apiKey
     ? { 'X-API-Key': apiKey, Accept: 'application/json' }
@@ -52,11 +55,11 @@ function endpoint(path: 'search' | 'fetch', apiKey?: string) {
   return `${KEENABLE_API_BASE}/${path}${apiKey ? '' : '/public'}`
 }
 
-async function errorMessage(response: Response) {
+async function errorMessage(response: Response, apiKey: string) {
   let message = `HTTP ${response.status}`
   try {
     const body = (await response.json()) as { message?: string; error?: string }
-    const detail = body.message || body.error
+    const detail = redactProviderText(body.message || body.error, apiKey)
     if (detail) message = `${message}: ${detail}`
   } catch {
     // Body is not JSON; keep the status-only message.
@@ -93,7 +96,9 @@ export async function searchWithKeenable(
   query: string,
   options: WebSearchOptions,
 ): Promise<WebSearchResult[]> {
-  const apiKey = config.apiKey?.trim() || undefined
+  const rawKey = config.apiKey?.trim()
+  const apiKey = rawKey ? readHeaderApiKey(rawKey, 'Keenable') : ''
+  const key = apiKey || undefined
   const maxResults = options.maxResults ?? 5
   const body = {
     query,
@@ -105,17 +110,19 @@ export async function searchWithKeenable(
   try {
     const doFetch = config.fetch ?? fetch
     const response = await abortable(
-      doFetch(endpoint('search', apiKey), {
+      doFetch(endpoint('search', key), {
         method: 'POST',
-        headers: { ...headers(apiKey), 'Content-Type': 'application/json' },
+        headers: { ...headers(key), 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        redirect: 'error',
         signal,
       }),
       signal,
     )
     if (!response.ok) {
-      throw httpError(
-        `Keenable search failed (${apiKey ? 'keyed' : 'keyless'}): ${await abortable(errorMessage(response), signal)}`,
+      throw new SearchProviderHttpError(
+        'keenable',
+        `Keenable search failed (${key ? 'keyed' : 'keyless'}): ${await abortable(errorMessage(response, apiKey), signal)}`,
         response.status,
       )
     }
@@ -124,7 +131,7 @@ export async function searchWithKeenable(
     return (data.results ?? [])
       .flatMap<WebSearchResult>((r) => {
         const content = (r.snippet || r.description || '').trim()
-        if (!r.url || !content) return []
+        if (!r.url || !isReadableUrl(r.url) || !content) return []
         return [
           {
             content,
@@ -137,36 +144,51 @@ export async function searchWithKeenable(
       })
       .slice(0, maxResults)
   } catch (error: unknown) {
-    throwIfAborted(signal)
-    if (isAbortError(error)) throw error
-    console.error('Keenable search failed:', error)
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    throw new Error(`Keenable Error: ${message}`, { cause: error })
+    rethrowSanitizedSearchError(error, {
+      provider: 'keenable',
+      label: 'Keenable',
+      apiKey,
+      signal,
+    })
   }
 }
 
 /** Read one page as markdown through Keenable's fetch endpoint. */
 export function createKeenableReadSource(config: WebSearchConfig): ReadSourceFunction {
   return async (url, { signal }) => {
-    const apiKey = config.apiKey?.trim() || undefined
+    const rawKey = config.apiKey?.trim()
+    const apiKey = rawKey ? readHeaderApiKey(rawKey, 'Keenable') : ''
+    const key = apiKey || undefined
     const doFetch = config.fetch ?? fetch
     const requestSignal = AbortSignal.any([
       AbortSignal.timeout(READ_TIMEOUT_MS),
       ...(signal ? [signal] : []),
     ])
     const response = await abortable(
-      doFetch(endpoint('fetch', apiKey), {
+      doFetch(endpoint('fetch', key), {
         method: 'POST',
-        headers: { ...headers(apiKey), 'Content-Type': 'application/json' },
+        headers: { ...headers(key), 'Content-Type': 'application/json' },
         body: JSON.stringify({ urls: [url] }),
+        redirect: 'error',
         signal: requestSignal,
       }),
       signal,
-    )
+    ).catch((error: unknown) => {
+      rethrowSanitizedSearchError(error, {
+        provider: 'keenable',
+        label: 'Keenable',
+        apiKey,
+        signal,
+      })
+    })
     if (!response.ok) {
-      throw httpError(`Keenable fetch failed: ${await errorMessage(response)}`, response.status)
+      throw new SearchProviderHttpError(
+        'keenable',
+        `Keenable fetch failed: ${await abortable(errorMessage(response, apiKey), signal)}`,
+        response.status,
+      )
     }
-    const body = (await response.json()) as {
+    const body = (await abortable(response.json(), signal)) as {
       results?: {
         url?: string
         title?: string
@@ -176,15 +198,19 @@ export function createKeenableReadSource(config: WebSearchConfig): ReadSourceFun
     }
     const data = body.results?.[0]
     if (data?.error) {
-      throw httpError(
-        `Keenable fetch failed: ${data.error.message || data.error.error || 'page error'}`,
+      const detail = redactProviderText(data.error.message || data.error.error, apiKey)
+      throw new SearchProviderHttpError(
+        'keenable',
+        `Keenable fetch failed: ${detail || 'page error'}`,
         502,
       )
     }
     if (!data?.content?.trim()) return undefined
+    const rawFinalUrl = trimmedString(data.url)
+    if (rawFinalUrl && !isReadableUrl(rawFinalUrl)) return undefined
     return {
       url,
-      finalUrl: data.url ?? url,
+      ...(rawFinalUrl ? { finalUrl: rawFinalUrl } : {}),
       ...(data.title ? { title: data.title } : {}),
       content: data.content,
       sourceType: 'page',

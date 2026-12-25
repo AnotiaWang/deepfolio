@@ -125,13 +125,17 @@ describe('provider search filters', () => {
   })
   it('sends native PSE filters on the actual request', async () => {
     const previous = globalThis.fetch
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = async (input, init) => {
+      assert.equal(init?.redirect, 'error')
       const url = new URL(String(input))
       assert.equal(url.searchParams.get('q'), 'AI product launches')
       assert.equal(url.searchParams.get('dateRestrict'), 'w1')
       assert.equal(url.searchParams.get('lr'), 'lang_en')
       return Response.json({
-        items: [{ link: 'https://example.com', title: 'A launch', snippet: 'News content' }],
+        items: [
+          { link: 'javascript:alert(1)', title: 'Bad', snippet: 'Dropped' },
+          { link: 'https://example.com', title: 'A launch', snippet: 'News content' },
+        ],
       })
     }
     try {
@@ -148,6 +152,27 @@ describe('provider search filters', () => {
       )
       assert.equal(results.length, 1)
       assert.deepEqual(notices, [['news']])
+    } finally {
+      globalThis.fetch = previous
+    }
+  })
+
+  it('redacts Google PSE key from error messages and drops raw cause', async () => {
+    const previous = globalThis.fetch
+    const secret = 'AIzaSyTestSecretKey999'
+    globalThis.fetch = async (input) => {
+      throw new Error(`Fetch failed for ${String(input)}`)
+    }
+    try {
+      await assert.rejects(
+        searchWeb({ provider: 'google-pse', apiKey: secret, googlePseId: 'cx-1' }, 'query'),
+        (error: unknown) => {
+          assert.ok(error instanceof Error)
+          assert.equal(error.message.includes(secret), false)
+          assert.equal(error.cause, undefined)
+          return true
+        },
+      )
     } finally {
       globalThis.fetch = previous
     }
@@ -389,12 +414,63 @@ it('keeps Tavily keyed, supports the environment fallback, and preserves HTTP st
   await assert.rejects(searchWeb({ provider: 'tavily' }, 'test', {}), /No API key provided/)
   assert.equal(requestCount, 0)
   process.env.TAVILY_API_KEY = 'from-env'
-  const unauthorized = (error: unknown) =>
-    axios.isAxiosError(error) && error.response?.status === 401
+  const unauthorized = (error: unknown) => {
+    assert.equal(axios.isAxiosError(error), false)
+    assert.ok(error instanceof SearchProviderHttpError)
+    assert.equal(error.provider, 'tavily')
+    assert.equal(error.status, 401)
+    assert.equal('config' in error, false)
+    assert.equal('request' in error, false)
+    assert.equal('response' in error, false)
+    assert.equal(error.message.includes('from-env'), false)
+    return true
+  }
   await assert.rejects(searchWeb({ provider: 'tavily' }, 'test', {}), unauthorized)
   const read = createReadSource({ provider: 'tavily' })!
   await assert.rejects(read('https://example.com/page', {}), unauthorized)
   assert.equal(requestCount, 2)
+})
+
+it('enforces maxRedirects: 0 and timeout on Tavily extract and strips secrets from Axios errors', async (t) => {
+  const previousAdapter = axios.defaults.adapter
+  t.after(() => {
+    axios.defaults.adapter = previousAdapter
+  })
+  const secret = 'tvly-secret-test-key'
+  axios.defaults.adapter = async (config) => {
+    assert.equal(config.maxRedirects, 0)
+    assert.equal(config.timeout, 25_000)
+    throw new AxiosError(`Failed with Bearer ${secret}`, AxiosError.ERR_NETWORK, config)
+  }
+  const read = createReadSource({ provider: 'tavily', apiKey: secret })!
+  await assert.rejects(read('https://example.com/page', {}), (error: unknown) => {
+    assert.ok(error instanceof Error)
+    assert.equal(axios.isAxiosError(error), false)
+    assert.equal(error.message.includes(secret), false)
+    assert.equal('config' in error, false)
+    assert.equal(error.cause, undefined)
+    assert.equal((error as { code?: string }).code, 'ERR_NETWORK')
+    return true
+  })
+})
+
+it('enforces maxRedirects: 0 and strips API keys on Firecrawl axios errors', async (t) => {
+  const previousAdapter = axios.defaults.adapter
+  t.after(() => {
+    axios.defaults.adapter = previousAdapter
+  })
+  const secret = 'fc-secret-firecrawl-key'
+  axios.defaults.adapter = async (config) => {
+    assert.equal(config.maxRedirects, 0)
+    throw new AxiosError(`Request failed with ${secret}`, AxiosError.ERR_NETWORK, config)
+  }
+  const search = createWebSearch({ provider: 'firecrawl', apiKey: secret })
+  await assert.rejects(search('test', {}), (error: unknown) => {
+    assert.ok(error instanceof Error)
+    assert.equal(axios.isAxiosError(error), false)
+    assert.equal(error.message.includes(secret), false)
+    return true
+  })
 })
 
 it('passes cancellation to Tavily search and extraction HTTP requests', async (t) => {
@@ -630,6 +706,7 @@ describe('youcom provider', () => {
     let requestedUrl: URL | undefined
     let requestedHeaders: Record<string, string> = {}
     globalThis.fetch = (async (input: any, init?: any) => {
+      assert.equal(init?.redirect, 'error')
       requestedUrl = new URL(String(input))
       requestedHeaders = init?.headers ?? {}
       return Response.json({ results: { web: [] } })
@@ -719,6 +796,7 @@ describe('serply provider', () => {
     let requestedUrl: URL | undefined
     let requestedHeaders: Record<string, string> = {}
     globalThis.fetch = (async (input: any, init?: any) => {
+      assert.equal(init?.redirect, 'error')
       requestedUrl = new URL(String(input))
       requestedHeaders = init?.headers ?? {}
       return Response.json({
@@ -767,7 +845,10 @@ describe('serply provider', () => {
         ],
       })) as typeof fetch
     try {
-      assert.deepEqual(await searchWeb({ provider: 'serply', apiKey: 'k' }, 'query'), [])
+      assert.deepEqual(
+        await searchWeb({ provider: 'serply', apiKey: 'serply-test-key' }, 'query'),
+        [],
+      )
     } finally {
       globalThis.fetch = previous
     }
@@ -776,7 +857,7 @@ describe('serply provider', () => {
       Response.json({ detail: 'Invalid API key' }, { status: 401 })) as typeof fetch
     try {
       await assert.rejects(
-        () => searchWeb({ provider: 'serply', apiKey: 'k' }, 'query'),
+        () => searchWeb({ provider: 'serply', apiKey: 'serply-test-key' }, 'query'),
         /Serply Error: Invalid API key/,
       )
     } finally {
@@ -786,7 +867,7 @@ describe('serply provider', () => {
     globalThis.fetch = (async () => new Response('Bad gateway', { status: 502 })) as typeof fetch
     try {
       await assert.rejects(
-        () => searchWeb({ provider: 'serply', apiKey: 'k' }, 'query'),
+        () => searchWeb({ provider: 'serply', apiKey: 'serply-test-key' }, 'query'),
         /Serply Error: HTTP 502/,
       )
     } finally {
@@ -903,7 +984,10 @@ describe('keenable provider', () => {
       assert.equal(requestHeaders['X-API-Key'], 'test-only')
       assert.equal(requestHeaders['X-Keenable-Title'], undefined)
       assert.match(error.message, /Keenable search failed \(keyed\): HTTP 401: Malformed API key/)
-      assert.equal(error.cause.status, 401)
+      assert.ok(error instanceof SearchProviderHttpError)
+      assert.equal(error.provider, 'keenable')
+      assert.equal(error.status, 401)
+      assert.equal(error.cause, undefined)
     } finally {
       globalThis.fetch = previous
     }
@@ -1471,7 +1555,10 @@ describe('upapi provider', () => {
     assert.deepEqual(await searchWeb({ provider: 'upapi', apiKey: 'k', fetch: empty }, 'query'), [])
 
     const unauthorized: typeof globalThis.fetch = async () =>
-      Response.json({ error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } }, { status: 401 })
+      Response.json(
+        { error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } },
+        { status: 401 },
+      )
     await assert.rejects(
       () => searchWeb({ provider: 'upapi', apiKey: 'test-key', fetch: unauthorized }, 'query'),
       (error: Error & { status?: number }) => {
@@ -1558,7 +1645,10 @@ describe('upapi provider', () => {
       () => Response.json({ success: true, results: { bad: true } }),
     ]) {
       const fetch: typeof globalThis.fetch = async () => badResponse()
-      await assert.rejects(() => searchWeb({ provider: 'upapi', apiKey: 'k', fetch }, 'query'), /upAPI Error:/)
+      await assert.rejects(
+        () => searchWeb({ provider: 'upapi', apiKey: 'k', fetch }, 'query'),
+        /upAPI Error:/,
+      )
     }
   })
 

@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { sleepAbortable } from '~~/lib/core/rate-limit'
+import { redactProviderText } from '~~/lib/core/search-request'
 import { throwIfAborted } from '~~/shared/utils/abort'
 
 interface FirecrawlResponse<T> {
@@ -31,6 +32,7 @@ export async function requestFirecrawl<T>(
       .post<FirecrawlResponse<T>>(`/v2/${endpoint}`, body, {
         baseURL: apiBase,
         headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+        maxRedirects: 0,
         timeout: endpoint === 'scrape' ? 330_000 : 300_000,
         signal,
         validateStatus: () => true,
@@ -39,7 +41,7 @@ export async function requestFirecrawl<T>(
         throwIfAborted(signal)
         // Axios errors carry the original request configuration, including the API key.
         if (!axios.isAxiosError(error)) throw new Error('Firecrawl request failed')
-        throw Object.assign(new Error(error.message), { code: error.code })
+        throw Object.assign(new Error(redactProviderText(error.message, key)), { code: error.code })
       })
     const { status, data, headers } = response
     if (status === 200 && data?.success) return data.data

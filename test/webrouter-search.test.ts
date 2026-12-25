@@ -252,6 +252,22 @@ it('returns no page when extract has no content and refuses calls after close', 
   await assert.rejects(() => search('query', {}), /closed/)
 })
 
+it('preserves undefined finalUrl when upstream extract omits document URL', async () => {
+  const mock = fixture(() =>
+    toolResult({ documents: [{ url: '   ', title: 'Untitled', content: '# Body' }] }),
+  )
+  const search = createWebRouterWebSearch({ fetch: mock.fetch })
+  const page = await search.readSource!(result.url, {})
+  assert.deepEqual(page, {
+    url: result.url,
+    title: 'Untitled',
+    content: '# Body',
+    sourceType: 'page',
+  })
+  assert.equal('finalUrl' in page!, false)
+  await search.close?.()
+})
+
 it('requires Server Mode outside the server runtime', async () => {
   await assert.rejects(
     () => searchWeb({ provider: 'webrouter' }, 'query'),

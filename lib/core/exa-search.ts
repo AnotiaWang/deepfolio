@@ -2,12 +2,18 @@ import type { ReadSourceFunction } from '~~/lib/core/read-source'
 import {
   clampMaxResults,
   createSearchRequestSignal,
+  getSearchFailureCode,
+  readHeaderApiKey,
+  redactProviderText,
+  rethrowSanitizedSearchError,
   SearchProviderHttpError,
+  trimmedString,
 } from '~~/lib/core/search-request'
 import type { WebSearchConfig, WebSearchOptions } from '~~/lib/core/web-search'
 import type { WebSearchResult } from '~~/shared/types/types'
-import { abortable, throwIfAborted } from '~~/shared/utils/abort'
+import { abortable, isAbortError, isTimeoutError, throwIfAborted } from '~~/shared/utils/abort'
 import type { SearchLimitation } from '~~/shared/utils/search-plan'
+import { isReadableUrl } from '~~/shared/utils/source-url'
 
 export const EXA_API_BASE = 'https://api.exa.ai'
 const MAX_RESULTS = 100
@@ -64,30 +70,49 @@ async function requestExa(
   signal?: AbortSignal,
 ): Promise<ExaResponse> {
   throwIfAborted(signal)
-  const apiKey = config.apiKey?.trim()
-  if (!apiKey) throw new Error('Exa API key is required')
+  const apiKey = readHeaderApiKey(config.apiKey, 'Exa', 'Exa API key is required')
 
   const doFetch = config.fetch ?? fetch
-  const response = await abortable(
-    doFetch(`${EXA_API_BASE}/${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
-      body: JSON.stringify(body),
+  try {
+    const response = await abortable(
+      doFetch(`${EXA_API_BASE}/${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal,
+      }),
       signal,
-    }),
-    signal,
-  )
-  if (!response.ok) {
-    const data = await abortable(response.json(), signal).catch(() => undefined)
-    throwIfAborted(signal)
-    const detail = typeof data?.error === 'string' && data.error.trim()
-    throw new SearchProviderHttpError(
-      'exa',
-      `Exa ${endpoint} failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
-      response.status,
     )
+    if (!response.ok) {
+      const data = await abortable(response.json(), signal).catch(() => undefined)
+      throwIfAborted(signal)
+      const detail = typeof data?.error === 'string' ? redactProviderText(data.error, apiKey) : ''
+      throw new SearchProviderHttpError(
+        'exa',
+        `Exa ${endpoint} failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
+        response.status,
+      )
+    }
+    return await abortable(response.json(), signal)
+  } catch (error: unknown) {
+    throwIfAborted(signal)
+    if (isAbortError(error) || isTimeoutError(error)) throw error
+    if (error instanceof SearchProviderHttpError && error.provider === 'exa') throw error
+    if (error instanceof TypeError) {
+      const message = redactProviderText(error.message, apiKey) || 'Unknown error'
+      const failure = new TypeError(`Exa Error: ${message}`)
+      const code = getSearchFailureCode(error)
+      if (code) Object.assign(failure, { code })
+      throw failure
+    }
+    rethrowSanitizedSearchError(error, {
+      provider: 'exa',
+      label: 'Exa',
+      apiKey,
+      signal,
+    })
   }
-  return abortable(response.json(), signal)
 }
 
 export async function searchWithExa(
@@ -115,7 +140,7 @@ export async function searchWithExa(
         .filter(Boolean)
         .join('\n')
       const content = highlights || result.text?.trim()
-      if (!result.url || !content) return []
+      if (!result.url || !isReadableUrl(result.url) || !content) return []
       return [
         {
           url: result.url,
@@ -140,9 +165,11 @@ export function createExaReadSource(config: WebSearchConfig): ReadSourceFunction
     if (statuses?.some(({ status }) => status === 'error')) return undefined
     const result = results?.[0]
     if (!result?.text?.trim()) return undefined
+    const rawFinalUrl = trimmedString(result.url)
+    if (rawFinalUrl && !isReadableUrl(rawFinalUrl)) return undefined
     return {
       url,
-      finalUrl: result.url || url,
+      ...(rawFinalUrl ? { finalUrl: rawFinalUrl } : {}),
       title: result.title,
       content: result.text,
       sourceType: 'page',

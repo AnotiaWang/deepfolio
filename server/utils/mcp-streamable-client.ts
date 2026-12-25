@@ -37,7 +37,13 @@ export function readToolResult(value: unknown, label: string): unknown {
   const result = CallToolResultSchema.parse(value)
   if (result.isError) throw new Error(`${label} returned a tool error.`)
   const text = result.content.find((item) => item.type === 'text')
-  return result.structuredContent ?? (text?.type === 'text' ? JSON.parse(text.text) : undefined)
+  if (result.structuredContent !== undefined) return result.structuredContent
+  if (text?.type !== 'text') return undefined
+  try {
+    return JSON.parse(text.text)
+  } catch {
+    throw new Error(`${label} returned invalid JSON.`)
+  }
 }
 
 /**

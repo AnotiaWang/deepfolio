@@ -6,15 +6,23 @@
  * This is a safety net for upstream prose, not a substitute for never putting secrets in a message.
  */
 const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  // Quoted JSON/object header dumps: {"authorization": "Bearer sk-...", "x-api-key": "abc"}
+  [
+    /("(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|x-auth-token)"\s*:\s*")[^"]+(")/gi,
+    '$1[redacted]$2',
+  ],
+  // Unquoted header dumps: `Authorization: Bearer abc`, `x-api-key: abc`
+  [
+    /("?(?:authorization|proxy-authorization|x-api-key|x-goog-api-key|x-auth-token)"?\s*[:=]\s*"?)(?:(?:Bearer|Basic|Token)\s+)?[^\s"',}]+/gi,
+    '$1[redacted]',
+  ],
   // Authorization header echoes: "Bearer sk-...", "Basic dXNlcjo="
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]'],
-  // Provider key prefixes: sk-, sk-proj-, pk-, rk-, upapi_
-  [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}/gi, '[redacted]'],
+  // Provider key prefixes: sk-, sk-proj-, pk-, rk-, tvly-, fc-, upapi_
+  [/\b(?:sk|pk|rk|tvly|fc)-[A-Za-z0-9_-]{8,}/gi, '[redacted]'],
   [/\bupapi_(?:test_)?[A-Za-z0-9_-]{8,}/gi, '[redacted]'],
   // Credentials carried in query strings (Google PSE, You.com, Firecrawl)
   [/([?&](?:key|api_key|apikey|access_token|token|auth)=)[^&\s"'`]+/gi, '$1[redacted]'],
-  // Header dumps: `x-api-key: abc`, `"x-goog-api-key": "abc"`
-  [/("?(?:x-api-key|x-goog-api-key|x-auth-token)"?\s*[:=]\s*"?)[^\s"',}]+/gi, '$1[redacted]'],
 ]
 
 /** Longest error text forwarded to a browser; upstream bodies can be arbitrarily large. */

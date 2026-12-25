@@ -28,7 +28,44 @@ describe('secret redaction', () => {
 
   it('scrubs upAPI live and test keys', () => {
     assert.ok(!redactSecrets('Invalid key upapi_live123456789').includes('upapi_live123456789'))
-    assert.ok(!redactSecrets('Invalid key upapi_test_abcdef12345').includes('upapi_test_abcdef12345'))
+    assert.ok(
+      !redactSecrets('Invalid key upapi_test_abcdef12345').includes('upapi_test_abcdef12345'),
+    )
+  })
+
+  it('scrubs Tavily and Firecrawl keys', () => {
+    assert.ok(
+      !redactSecrets('Unauthorized tvly-dev-abcdef12345678').includes('tvly-dev-abcdef12345678'),
+    )
+    assert.ok(!redactSecrets('Rejected fc-1234567890abcdef').includes('fc-1234567890abcdef'))
+  })
+
+  it('scrubs JSON and unquoted authorization header echoes', () => {
+    assert.equal(
+      redactSecrets('{"authorization": "Bearer sk-live-9f3a2b1c"}'),
+      '{"authorization": "[redacted]"}',
+    )
+    assert.equal(
+      redactSecrets('{"Authorization":"raw-secret-header-value"}'),
+      '{"Authorization":"[redacted]"}',
+    )
+    assert.equal(
+      redactSecrets('{"proxy-authorization": "Basic dXNlcjpwYXNz"}'),
+      '{"proxy-authorization": "[redacted]"}',
+    )
+    assert.equal(redactSecrets('Authorization: Bearer shortkey'), 'Authorization: [redacted]')
+    assert.equal(redactSecrets('authorization: rawtok1234'), 'authorization: [redacted]')
+  })
+
+  it('scrubs query string key parameters including chained params', () => {
+    assert.equal(
+      redactSecrets('https://www.googleapis.com/customsearch/v1?cx=abc&key=AIzaSyD-1234567890'),
+      'https://www.googleapis.com/customsearch/v1?cx=abc&key=[redacted]',
+    )
+    assert.equal(
+      redactSecrets('https://api.example/v1?apikey=mysecretkey&token=anothertoken&auth=authval'),
+      'https://api.example/v1?apikey=[redacted]&token=[redacted]&auth=[redacted]',
+    )
   })
 
   it('leaves ordinary text alone', () => {

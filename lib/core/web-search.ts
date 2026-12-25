@@ -17,6 +17,7 @@ import {
   appendSiteClause,
   clampMaxResults,
   createSearchRequestSignal,
+  getSearchFailureCode,
   isRecord,
   readHeaderApiKey,
   redactProviderText,
@@ -152,11 +153,6 @@ interface TavilySearchResult {
 interface TavilyExtractResult {
   url: string
   raw_content?: string
-}
-
-/** Keeps the HTTP status so the server key pool can tell key failures from outages. */
-function httpError(message: string, status: number) {
-  return Object.assign(new Error(message), { status })
 }
 
 async function readSearchJson(response: Response, signal: AbortSignal) {
@@ -370,7 +366,7 @@ async function searchWithGooglePse(
   query: string,
   options: WebSearchOptions,
 ): Promise<WebSearchResult[]> {
-  const apiKey = config.apiKey
+  const apiKey = config.apiKey?.trim()
   const pseId = config.googlePseId
   if (!apiKey || !pseId) {
     throw new Error('Google PSE API key or ID not set')
@@ -392,32 +388,40 @@ async function searchWithGooglePse(
 
   try {
     const doFetch = config.fetch ?? fetch
-    const response = await abortable(doFetch(apiUrl, { signal }), signal)
+    const response = await abortable(doFetch(apiUrl, { redirect: 'error', signal }), signal)
     const data = (await readSearchJson(response, signal)) as {
       items?: Array<{ title: string; link: string; snippet: string }>
       error?: { message?: string }
     }
 
     if (!response.ok) {
-      throw httpError(data.error?.message || `HTTP ${response.status}`, response.status)
+      const detail = redactProviderText(data.error?.message, apiKey)
+      throw new SearchProviderHttpError(
+        'google-pse',
+        detail || `HTTP ${response.status}`,
+        response.status,
+      )
     }
 
     if (!data.items) {
       return []
     }
 
-    return data.items.map((item) => ({
-      content: item.snippet,
-      sourceType: 'search-result' as const,
-      url: item.link,
-      title: item.title,
-    }))
+    return data.items
+      .filter((item) => !!item?.link && !!item.snippet && isReadableUrl(item.link))
+      .map((item) => ({
+        content: item.snippet,
+        sourceType: 'search-result' as const,
+        url: item.link,
+        title: item.title,
+      }))
   } catch (error: unknown) {
-    throwIfAborted(signal)
-    if (isAbortError(error)) throw error
-    console.error('Google PSE search failed:', error)
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    throw new Error(`Google PSE Error: ${message}`, { cause: error })
+    rethrowSanitizedSearchError(error, {
+      provider: 'google-pse',
+      label: 'Google PSE',
+      apiKey,
+      signal,
+    })
   }
 }
 
@@ -428,9 +432,10 @@ async function requestTavily<T>(
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const apiKey =
+  const rawKey =
     config.apiKey || (typeof process !== 'undefined' ? process.env.TAVILY_API_KEY : undefined)
-  if (!apiKey) throw new Error('No API key provided')
+  if (!rawKey?.trim()) throw new Error('No API key provided')
+  const apiKey = readHeaderApiKey(rawKey, 'Tavily', 'No API key provided')
   if (endpoint === 'search') signal = createSearchRequestSignal(signal)
   throwIfAborted(signal)
   try {
@@ -440,15 +445,43 @@ async function requestTavily<T>(
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
         },
+        maxRedirects: 0,
+        timeout: SEARCH_REQUEST_TIMEOUT_MS,
         signal,
-        ...(endpoint === 'search' && { timeout: SEARCH_REQUEST_TIMEOUT_MS }),
       }),
       signal,
     )
     return response.data
   } catch (error) {
     throwIfAborted(signal)
-    throw error
+    if (isAbortError(error)) throw error
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status
+      const responseData = isRecord(error.response?.data) ? error.response.data : undefined
+      const rawDetail =
+        trimmedString(responseData?.detail) ??
+        trimmedString(responseData?.error) ??
+        trimmedString(responseData?.message) ??
+        error.message
+      const detail = redactProviderText(rawDetail, apiKey)
+      if (typeof status === 'number') {
+        throw new SearchProviderHttpError(
+          'tavily',
+          `Tavily ${endpoint} failed: HTTP ${status}${detail ? `: ${detail}` : ''}`,
+          status,
+        )
+      }
+      const failure = new Error(`Tavily ${endpoint} failed: ${detail || 'Unknown error'}`)
+      const code = getSearchFailureCode(error)
+      if (code) Object.assign(failure, { code })
+      throw failure
+    }
+    rethrowSanitizedSearchError(error, {
+      provider: 'tavily',
+      label: 'Tavily',
+      apiKey,
+      signal,
+    })
   }
 }
 
@@ -475,7 +508,7 @@ async function searchWithTavily(
     options.signal,
   )
   return response.results
-    .filter((x) => !!x?.content && !!x.url)
+    .filter((x) => !!x?.content && !!x.url && isReadableUrl(x.url))
     .map((r) => ({
       content: r.content,
       sourceType: 'search-result' as const,
@@ -504,7 +537,9 @@ async function searchWithYoucom(
   query: string,
   options: WebSearchOptions,
 ): Promise<WebSearchResult[]> {
-  const usingKey = !!config.apiKey
+  const rawKey = config.apiKey?.trim()
+  const apiKey = rawKey ? readHeaderApiKey(rawKey, 'You.com') : ''
+  const usingKey = Boolean(apiKey)
   const apiUrl = new URL(usingKey ? YOUCOM_KEYED_SEARCH_URL : YOUCOM_KEYLESS_SEARCH_URL)
   apiUrl.searchParams.set('query', query)
   apiUrl.searchParams.set('count', (options.maxResults ?? 5).toString())
@@ -515,22 +550,27 @@ async function searchWithYoucom(
     // body bytes that Node's decoder rejects.
     'Accept-Encoding': 'identity',
   }
-  if (usingKey) headers['X-API-Key'] = config.apiKey!
+  if (usingKey) headers['X-API-Key'] = apiKey
   const signal = createSearchRequestSignal(options.signal)
 
   try {
     const doFetch = config.fetch ?? fetch
-    const response = await abortable(doFetch(apiUrl, { headers, signal }), signal)
+    const response = await abortable(
+      doFetch(apiUrl, { headers, redirect: 'error', signal }),
+      signal,
+    )
     if (!response.ok) {
       let message = `HTTP ${response.status}`
       try {
         const body = (await abortable(response.json(), signal)) as { error?: { message?: string } }
-        if (body.error?.message) message = `${message}: ${body.error.message}`
+        const detail = redactProviderText(body.error?.message, apiKey)
+        if (detail) message = `${message}: ${detail}`
       } catch {
         throwIfAborted(signal)
         // Body is not JSON; keep the status-only message.
       }
-      throw httpError(
+      throw new SearchProviderHttpError(
+        'youcom',
         `You.com search failed (${usingKey ? 'keyed' : 'keyless'}): ${message}`,
         response.status,
       )
@@ -547,7 +587,7 @@ async function searchWithYoucom(
 
     return [...webResults, ...newsResults].flatMap<WebSearchResult>((r) => {
       const content = [r.description, ...(r.snippets ?? [])].filter(Boolean).join('\n').trim()
-      if (!r.url || !content) return []
+      if (!r.url || !isReadableUrl(r.url) || !content) return []
       return [
         {
           content,
@@ -559,11 +599,12 @@ async function searchWithYoucom(
       ]
     })
   } catch (error: unknown) {
-    throwIfAborted(signal)
-    if (isAbortError(error)) throw error
-    console.error('You.com search failed:', error)
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    throw new Error(`You.com Error: ${message}`, { cause: error })
+    rethrowSanitizedSearchError(error, {
+      provider: 'youcom',
+      label: 'You.com',
+      apiKey,
+      signal,
+    })
   }
 }
 
@@ -572,10 +613,7 @@ async function searchWithSerply(
   query: string,
   options: WebSearchOptions,
 ): Promise<WebSearchResult[]> {
-  const apiKey = config.apiKey
-  if (!apiKey) {
-    throw new Error('Serply API key not set')
-  }
+  const apiKey = readHeaderApiKey(config.apiKey, 'Serply', 'Serply API key not set')
 
   // Ref: https://serply.io/docs
   const maxResults = options.maxResults ?? 5
@@ -601,6 +639,7 @@ async function searchWithSerply(
           // Browsers drop this header; the server route sends it as-is.
           'User-Agent': 'deepfolio',
         },
+        redirect: 'error',
         signal,
       }),
       signal,
@@ -611,12 +650,17 @@ async function searchWithSerply(
     }
 
     if (!response.ok) {
-      throw httpError(data.detail || `HTTP ${response.status}`, response.status)
+      const detail = redactProviderText(data.detail, apiKey)
+      throw new SearchProviderHttpError(
+        'serply',
+        detail || `HTTP ${response.status}`,
+        response.status,
+      )
     }
 
     return (data.results ?? [])
       .flatMap((r): WebSearchResult[] => {
-        if (!r.link || !r.description) return []
+        if (!r.link || !isReadableUrl(r.link) || !r.description) return []
         return [
           {
             content: r.description,
@@ -629,11 +673,12 @@ async function searchWithSerply(
       })
       .slice(0, maxResults)
   } catch (error: unknown) {
-    throwIfAborted(signal)
-    if (isAbortError(error)) throw error
-    console.error('Serply search failed:', error)
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    throw new Error(`Serply Error: ${message}`, { cause: error })
+    rethrowSanitizedSearchError(error, {
+      provider: 'serply',
+      label: 'Serply',
+      apiKey,
+      signal,
+    })
   }
 }
 
@@ -808,7 +853,13 @@ export function createReadSource(config: WebSearchConfig): ReadSourceFunction | 
       )
       const result = response.results[0]
       if (!result?.raw_content) return undefined
-      return { url, finalUrl: result.url, content: result.raw_content, sourceType: 'page' }
+      const finalUrl = trimmedString(result.url)
+      return {
+        url,
+        ...(finalUrl ? { finalUrl } : {}),
+        content: result.raw_content,
+        sourceType: 'page',
+      }
     }
   if (config.provider === 'context') return createContextReadSource(config)
   if (config.provider === 'keenable') return createKeenableReadSource(config)

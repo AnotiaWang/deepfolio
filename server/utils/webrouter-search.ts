@@ -118,9 +118,11 @@ export function createWebRouterWebSearch(config: WebRouterSearchConfig = {}): We
     )
     const document = data.documents[0]
     if (!document?.content?.trim()) return undefined
+    const rawFinalUrl = document.url.trim() || undefined
+    if (rawFinalUrl && !isReadableUrl(rawFinalUrl)) return undefined
     return {
       url,
-      finalUrl: document.url || url,
+      ...(rawFinalUrl ? { finalUrl: rawFinalUrl } : {}),
       title: document.title ?? undefined,
       content: document.content,
       sourceType: 'page',
