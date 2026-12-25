@@ -102,6 +102,19 @@ describe('rate-limit utilities', () => {
       2_000,
     )
     assert.equal(
+      getRateLimitDelayMs(
+        {
+          response: {
+            status: 429,
+            headers: { 'retry-after': '3600' },
+          },
+        },
+        0,
+        { now },
+      ),
+      120_000,
+    )
+    assert.equal(
       getRateLimitDelayMs({ status: 429, details: { retryAfterSeconds: 999 } }, 0, {
         maxDelayMs: 10_000,
         now,
@@ -207,6 +220,41 @@ describe('createRequestLimiter', () => {
       /Rate limit exceeded/,
     )
     assert.equal(rateLimitCalls, 2)
+  })
+
+  it('fails fast without retrying or poisoning cooldown when Retry-After exceeds maxHeaderDelayMs', async () => {
+    const clock = 1_000
+    const sleeps: number[] = []
+    const limiter = createRequestLimiter({
+      concurrency: 1,
+      retryOnRateLimit: true,
+      maxRetries: 3,
+      baseDelayMs: 100,
+      maxHeaderDelayMs: 120_000,
+      now: () => clock,
+      sleep: async (ms) => {
+        sleeps.push(ms)
+      },
+    })
+
+    let calls = 0
+    await assert.rejects(
+      () =>
+        limiter.run(async () => {
+          calls++
+          throw Object.assign(new Error('Too many requests'), {
+            status: 429,
+            response: { status: 429, headers: { 'retry-after': '3600' } },
+          })
+        }),
+      /Too many requests/,
+    )
+    assert.equal(calls, 1)
+    assert.deepEqual(sleeps, [])
+
+    // A subsequent call must not wait on any poisoned global cooldown.
+    assert.equal(await limiter.run(async () => 'immediate'), 'immediate')
+    assert.deepEqual(sleeps, [])
   })
 })
 

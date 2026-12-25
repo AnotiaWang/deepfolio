@@ -21,6 +21,7 @@ import {
   type WebSearchFunction,
   type WebSearchOptions,
 } from '~~/lib/core/web-search'
+import { SearchProviderHttpError } from '~~/lib/core/search-request'
 import type { ConfigAi, ConfigWebSearchProvider } from '~~/shared/types/config'
 import { abortable, throwIfAborted } from '~~/shared/utils/abort'
 import { parseAiProtocol } from '~~/shared/utils/ai-model'
@@ -164,24 +165,33 @@ const fixedReadEndpoints: Partial<Record<ConfigWebSearchProvider, string>> = {
   tinyfish: TINYFISH_FETCH_ENDPOINT,
 }
 
-const providerKeyErrorCheckers: Partial<
-  Record<keyof typeof pooledProviders, (error: unknown) => boolean>
-> = {
-  context: isContextKeyError,
-  exa: isExaKeyError,
-  tinyfish: isTinyFishKeyError,
-  searchapi: isSearchApiKeyError,
-  upapi: isUpapiKeyError,
+const QUOTA_EXHAUSTED_RE =
+  /(?:quota|credits?|usage[_\s]limit)\s*[_\s-]\s*(?:exceeded|exhausted|depleted|reached)|(?:insufficient|exhausted|depleted)\s+(?:quota|credits?|balance|funds)|quota_exceeded/i
+
+function isLegacyProviderKeyError(
+  provider: 'tavily' | 'google-pse' | 'youcom' | 'serply' | 'keenable',
+  error: unknown,
+) {
+  if (!(error instanceof SearchProviderHttpError) || error.provider !== provider) return false
+  if ([401, 402, 403].includes(error.status)) return true
+  return (
+    error.status === 429 && QUOTA_EXHAUSTED_RE.test(`${error.errorCode ?? ''} ${error.message}`)
+  )
 }
 
-function isDefaultReadKeyError(error: unknown) {
-  const httpError = error as {
-    status?: number
-    response?: { status?: number }
-  } | null
-  const status = httpError?.response?.status ?? httpError?.status
-  return status === 401 || status === 403
-}
+const providerKeyErrorCheckers: Record<keyof typeof pooledProviders, (error: unknown) => boolean> =
+  {
+    tavily: (error) => isLegacyProviderKeyError('tavily', error),
+    context: isContextKeyError,
+    'google-pse': (error) => isLegacyProviderKeyError('google-pse', error),
+    youcom: (error) => isLegacyProviderKeyError('youcom', error),
+    serply: (error) => isLegacyProviderKeyError('serply', error),
+    searchapi: isSearchApiKeyError,
+    keenable: (error) => isLegacyProviderKeyError('keenable', error),
+    exa: isExaKeyError,
+    tinyfish: isTinyFishKeyError,
+    upapi: isUpapiKeyError,
+  }
 
 function createStandardWebSearch(config: WebSearchConfig): WebSearchFunction {
   const { provider, apiKey, googlePseId } = config
@@ -219,7 +229,7 @@ function createStandardWebSearch(config: WebSearchConfig): WebSearchFunction {
           label: pooledProviders[provider],
           signal: options.signal,
           // Page-level failures must not cool down an otherwise valid API key.
-          isKeyError: providerKeyErrorCheckers[provider] ?? isDefaultReadKeyError,
+          isKeyError: providerKeyErrorCheckers[provider],
         },
       )
   } else {

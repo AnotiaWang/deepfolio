@@ -5,6 +5,7 @@ export const DEFAULT_WEB_SEARCH_CONCURRENCY = 2
 const DEFAULT_MAX_RATE_LIMIT_RETRIES = 3
 const DEFAULT_BASE_RETRY_DELAY_MS = 1_000
 const DEFAULT_MAX_RETRY_DELAY_MS = 60_000
+export const DEFAULT_MAX_HEADER_RETRY_DELAY_MS = 120_000
 
 const RETRY_AFTER_MESSAGE_RE =
   /(?:retry|try\s+again)\s+(?:after|in)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?)?\b/i
@@ -15,6 +16,7 @@ export interface RequestLimiterOptions {
   maxRetries?: number
   baseDelayMs?: number
   maxDelayMs?: number
+  maxHeaderDelayMs?: number
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }
@@ -131,14 +133,23 @@ function parseRetryAfterMs(error: unknown, now: () => number) {
 export function getRateLimitDelayMs(
   error: unknown,
   attempt: number,
-  options?: { baseDelayMs?: number; maxDelayMs?: number; now?: () => number },
+  options?: {
+    baseDelayMs?: number
+    maxDelayMs?: number
+    maxHeaderDelayMs?: number
+    now?: () => number
+  },
 ): number {
   const baseDelayMs = options?.baseDelayMs ?? DEFAULT_BASE_RETRY_DELAY_MS
   const maxDelayMs = options?.maxDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS
+  const maxHeaderDelayMs = options?.maxHeaderDelayMs ?? DEFAULT_MAX_HEADER_RETRY_DELAY_MS
   const now = options?.now ?? Date.now
   const hinted = parseRetryAfterMs(error, now)
   const delay = hinted?.delay ?? baseDelayMs * 2 ** Math.max(0, attempt)
-  return Math.max(0, Math.ceil(hinted?.fromHeader ? delay : Math.min(maxDelayMs, delay)))
+  return Math.max(
+    0,
+    Math.ceil(hinted?.fromHeader ? Math.min(maxHeaderDelayMs, delay) : Math.min(maxDelayMs, delay)),
+  )
 }
 
 export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
@@ -191,6 +202,7 @@ export function createRequestLimiter(options: RequestLimiterOptions = {}): Reque
   const maxRetries = options.maxRetries ?? DEFAULT_MAX_RATE_LIMIT_RETRIES
   const baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_RETRY_DELAY_MS
   const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS
+  const maxHeaderDelayMs = options.maxHeaderDelayMs ?? DEFAULT_MAX_HEADER_RETRY_DELAY_MS
   const now = options.now ?? Date.now
   const sleep = options.sleep ?? sleepAbortable
   let cooldownUntil = 0
@@ -217,6 +229,7 @@ export function createRequestLimiter(options: RequestLimiterOptions = {}): Reque
     async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
       for (let attempt = 0; ; attempt++) {
         await waitForCooldown(signal)
+        let exceedsHeaderCap = false
         try {
           return await runWithLimit(
             limit,
@@ -231,12 +244,18 @@ export function createRequestLimiter(options: RequestLimiterOptions = {}): Reque
                   !isAbortError(error) &&
                   isRateLimitError(error)
                 ) {
-                  const delayMs = getRateLimitDelayMs(error, attempt, {
-                    baseDelayMs,
-                    maxDelayMs,
-                    now,
-                  })
-                  cooldownUntil = Math.max(cooldownUntil, now() + delayMs)
+                  const hinted = parseRetryAfterMs(error, now)
+                  if (hinted?.fromHeader && hinted.delay > maxHeaderDelayMs) {
+                    exceedsHeaderCap = true
+                  } else {
+                    const delayMs = getRateLimitDelayMs(error, attempt, {
+                      baseDelayMs,
+                      maxDelayMs,
+                      maxHeaderDelayMs,
+                      now,
+                    })
+                    cooldownUntil = Math.max(cooldownUntil, now() + delayMs)
+                  }
                 }
                 throw error
               }
@@ -245,7 +264,12 @@ export function createRequestLimiter(options: RequestLimiterOptions = {}): Reque
           )
         } catch (error) {
           if (signal?.aborted || isAbortError(error)) throw error
-          if (!retryOnRateLimit || attempt >= maxRetries || !isRateLimitError(error)) {
+          if (
+            !retryOnRateLimit ||
+            attempt >= maxRetries ||
+            !isRateLimitError(error) ||
+            exceedsHeaderCap
+          ) {
             throw error
           }
         }

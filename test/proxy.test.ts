@@ -7,6 +7,7 @@ import { requestFirecrawl } from '../lib/core/firecrawl-request.ts'
 import {
   applyAxiosProxyEnv,
   createProxyFetch,
+  getServerProxyFetch,
   isAxiosCompatibleProxy,
   parseProxyUrl,
   redactProxyUrl,
@@ -216,6 +217,15 @@ describe('proxy failure sanitizing', () => {
     }
     assert.equal(cause?.config?.proxy?.auth, '(redacted)')
     assert.equal(cause?.config?.headers?.get?.('Authorization'), '(redacted)')
+  })
+
+  it('includes password fingerprint in getServerProxyFetch cache key', () => {
+    const first = getServerProxyFetch({ proxyUrl: 'http://user:pw-one@proxy.example:8080' })
+    const same = getServerProxyFetch({ proxyUrl: 'http://user:pw-one@proxy.example:8080' })
+    const rotated = getServerProxyFetch({ proxyUrl: 'http://user:pw-two@proxy.example:8080' })
+    assert.ok(first)
+    assert.equal(first, same)
+    assert.notEqual(rotated, first)
   })
 })
 

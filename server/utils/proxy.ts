@@ -20,6 +20,7 @@
  * Never logs raw proxy URLs (credentials). Use {@link redactProxyUrl}.
  */
 import axios, { AxiosHeaders, isAxiosError } from 'axios'
+import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { ProxyAgent, fetch as undiciFetch } from 'undici'
 
@@ -351,12 +352,16 @@ async function axiosProxyFetch(
   }
 }
 
+function passwordFingerprint(password: string | undefined): string {
+  return password ? createHash('sha256').update(password).digest('hex') : ''
+}
+
 const socksDispatchers = new Map<string, ProxyAgent>()
 
 function socksDispatcher(proxy: ParsedProxy): ProxyAgent {
   // undici accepts `socks5:`/`socks:`; `socks5h:` normalizes to `socks5:`
   // (undici always resolves target hostnames remotely, i.e. socks5h behavior).
-  const key = `${proxy.host}:${proxy.port}:${proxy.username ?? ''}`
+  const key = `${proxy.host}:${proxy.port}:${proxy.username ?? ''}:${passwordFingerprint(proxy.password)}`
   const hit = socksDispatchers.get(key)
   if (hit) return hit
   const auth = proxy.username
@@ -455,7 +460,7 @@ export function proxyEnvFromRuntimeConfig(runtimeConfig: object): ProxyEnvInput 
 export function getServerProxyFetch(env: ProxyEnvInput): typeof fetch | undefined {
   const resolved = resolveProxyConfig(env)
   if (!resolved) return undefined
-  const key = `${resolved.proxy.protocol}//${resolved.proxy.host}:${resolved.proxy.port}:${resolved.proxy.username ?? ''}:${resolved.noProxy}`
+  const key = `${resolved.proxy.protocol}//${resolved.proxy.host}:${resolved.proxy.port}:${resolved.proxy.username ?? ''}:${passwordFingerprint(resolved.proxy.password)}:${resolved.noProxy}`
   const hit = fetchCache.get(key)
   if (hit) return hit
   const created = createProxyFetch(resolved)

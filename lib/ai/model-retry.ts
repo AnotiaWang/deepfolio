@@ -4,7 +4,7 @@ import { throwIfAborted } from '~~/shared/utils/abort'
 
 const MAX_RETRIES = 2
 const BASE_DELAY_MS = 2_000
-const MAX_TIMER_DELAY_MS = 2_147_483_647
+const MAX_RETRY_AFTER_MS = 120_000
 
 function rateLimitDelay(error: APICallError, attempt: number, now: () => number) {
   const headers = new Headers(error.responseHeaders)
@@ -16,6 +16,7 @@ function rateLimitDelay(error: APICallError, attempt: number, now: () => number)
 
   return getRateLimitDelayMs({ response: { headers: { 'retry-after': retryAfter } } }, attempt, {
     baseDelayMs: BASE_DELAY_MS,
+    maxHeaderDelayMs: Number.POSITIVE_INFINITY,
     now,
   })
 }
@@ -48,8 +49,8 @@ export function createModelRetryMiddleware({
           error.statusCode === 429
             ? rateLimitDelay(error, attempt, now)
             : BASE_DELAY_MS * 2 ** attempt
-        // A timer cannot represent a larger delay. Returning 429 avoids retrying early.
-        if (delay > MAX_TIMER_DELAY_MS) throw preventSdkRetry(error)
+        // Fail fast instead of sleeping for excessive Retry-After durations.
+        if (delay > MAX_RETRY_AFTER_MS) throw preventSdkRetry(error)
         await sleep(delay, signal)
       }
     }

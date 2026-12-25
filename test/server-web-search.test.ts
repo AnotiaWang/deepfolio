@@ -15,11 +15,7 @@ function config(apiKey?: string, provider = 'youcom') {
   } as RuntimeConfig
 }
 
-async function withIsolatedKeyPool(
-  provider: string,
-  rawKeys: string,
-  run: () => Promise<void>,
-) {
+async function withIsolatedKeyPool(provider: string, rawKeys: string, run: () => Promise<void>) {
   const previousCwd = process.cwd()
   const cacheRoot = mkdtempSync(path.join(tmpdir(), `${provider}-keypool-test-`))
   process.chdir(cacheRoot)
@@ -76,10 +72,12 @@ it('rotates configured You.com keys and does not silently switch to keyless when
     await search('Nuxt', {})
     assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
     fail = true
-    for (let index = 0; index < 10; index++) {
+    // Single-pass failover hits both keys per call, so 5 calls exhaust both keys' error budgets.
+    for (let index = 0; index < 5; index++) {
       await assert.rejects(() => search('Nuxt', {}), /HTTP 401/)
     }
     const requestCount = keys.length
+    assert.equal(requestCount, 12)
     await assert.rejects(() => search('Nuxt', {}), /No active You.com API keys available/)
     assert.equal(keys.length, requestCount)
   })
@@ -102,10 +100,11 @@ it('rotates configured Serply keys and stops once every key is disabled', async 
     await search('Nuxt', {})
     assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
     fail = true
-    for (let index = 0; index < 10; index++) {
+    for (let index = 0; index < 5; index++) {
       await assert.rejects(() => search('Nuxt', {}), /Invalid API key/)
     }
     const requestCount = keys.length
+    assert.equal(requestCount, 12)
     await assert.rejects(() => search('Nuxt', {}), /No active Serply API keys available/)
     assert.equal(keys.length, requestCount)
   })
@@ -173,10 +172,11 @@ it('rotates configured Keenable keys and does not silently switch to keyless whe
     await search('Nuxt', {})
     assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
     fail = true
-    for (let index = 0; index < 10; index++) {
+    for (let index = 0; index < 5; index++) {
       await assert.rejects(() => search('Nuxt', {}), /HTTP 401/)
     }
     const requestCount = keys.length
+    assert.equal(requestCount, 12)
     await assert.rejects(() => search('Nuxt', {}), /No active Keenable API keys available/)
     assert.equal(keys.length, requestCount)
   })
@@ -256,11 +256,13 @@ it('shares Exa key rotation across both endpoints and cools keys only for HTTP 4
     await assert.rejects(runRead, { name: 'SsrfBlockedError' })
     assert.equal(upstream.mock.callCount(), beforeGuard + 1)
 
-    for (const status of [401, 402, 403, 401, 403]) {
+    for (const status of [401, 402]) {
       failure = status
       await assert.rejects(runSearch, { status })
       await assert.rejects(runRead, { status })
     }
+    failure = 403
+    await assert.rejects(runSearch, { status: 403 })
     const afterCooldown = upstream.mock.callCount()
     await assert.rejects(runSearch, /No active Exa API keys available/)
     await assert.rejects(runRead, /No active Exa API keys available/)
@@ -307,11 +309,13 @@ it('shares TinyFish key rotation across search and page reading and cools keys o
         await assert.rejects(search.readSource!(url, {}), { status })
       }
     }
-    for (const status of [401, 402, 401, 402, 401]) {
+    for (const status of [401, 402]) {
       failure = status
       await assert.rejects(search('query', {}), { status })
       await assert.rejects(search.readSource!(url, {}), { status })
     }
+    failure = 401
+    await assert.rejects(search('query', {}), { status: 401 })
     const afterCooldown = upstream.mock.callCount()
     await assert.rejects(search('query', {}), /No active TinyFish API keys available/)
     await assert.rejects(search.readSource!(url, {}), /No active TinyFish API keys available/)
@@ -352,7 +356,7 @@ it('rotates configured upAPI keys, ignores non-key errors, and cools down only a
       [403, { error: { code: 'FORBIDDEN', message: 'Forbidden' } }],
       [429, { error: { code: 'QUOTA_EXCEEDED', message: 'Quota exceeded' } }],
     ] as const
-    for (let index = 0; index < 10; index++) {
+    for (let index = 0; index < 5; index++) {
       const [status, body] = keyFailures[index % keyFailures.length]!
       reply = () => Response.json(body, { status })
       await assert.rejects(() => search('Nuxt', {}), /upAPI Error:/)
@@ -410,12 +414,62 @@ it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves r
         await assert.rejects(() => search('Nuxt', {}), new RegExp(`Status ${status}`))
       }
     }
-    for (const status of [401, 403, 401, 403, 401, 403, 401, 403, 401, 403]) {
+    for (const status of [401, 403, 401, 403, 401]) {
       response = () => Response.json({ error: 'Invalid API key.' }, { status })
       await assert.rejects(() => search('Nuxt', {}), /Invalid API key/)
     }
     const requestCount = keys.length
     await assert.rejects(() => search('Nuxt', {}), /No active SearchApi API keys available/)
     assert.equal(keys.length, requestCount)
+  })
+})
+
+it('does not cool down legacy pooled provider keys on 400/404/422/429 bursts, only on auth/billing/quota errors', async (t) => {
+  const rawKeys = 'legacy-key-one, legacy-key-two'
+  let reply = () => Response.json({ results: [] })
+  t.mock.method(globalThis, 'fetch', async () => reply())
+
+  await withIsolatedKeyPool('youcom', rawKeys, async () => {
+    const search = createServerWebSearch(config(rawKeys, 'youcom'))
+    for (const [status, message] of [
+      [400, 'Bad request'],
+      [404, 'Not found'],
+      [422, 'Unprocessable'],
+      [429, 'Too many requests'],
+    ] as const) {
+      reply = () => Response.json({ error: { message } }, { status })
+      for (let i = 0; i < 6; i++) {
+        await assert.rejects(() => search('Nuxt', {}), /HTTP/)
+      }
+    }
+    reply = () => Response.json({ results: { web: [] } })
+    assert.deepEqual(await search('Nuxt', {}), [])
+
+    reply = () => Response.json({ error: { message: 'Quota exceeded' } }, { status: 429 })
+    for (let i = 0; i < 5; i++) {
+      await assert.rejects(() => search('Nuxt', {}), /Quota exceeded/)
+    }
+    await assert.rejects(() => search('Nuxt', {}), /No active You.com API keys available/)
+  })
+
+  await withIsolatedKeyPool('google-pse', 'pse-key-one, pse-key-two', async () => {
+    const search = createServerWebSearch({
+      public: { webSearchProvider: 'google-pse', googlePseId: 'cx-1' },
+      webSearchApiKey: 'pse-key-one, pse-key-two',
+    } as RuntimeConfig)
+    for (const [status, message] of [
+      [400, 'Invalid value'],
+      [404, 'Not found'],
+      [422, 'Unprocessable'],
+      [429, 'Rate limit exceeded'],
+    ] as const) {
+      reply = () => Response.json({ error: { message } }, { status })
+      for (let i = 0; i < 6; i++) {
+        await assert.rejects(() => search('Nuxt', {}), /Google PSE Error:/)
+      }
+    }
+    reply = () => Response.json({ items: [] })
+    assert.deepEqual(await search('Nuxt', {}), [])
+    await getApiKeyPool('google-pse', 'pse-key-one, pse-key-two').flush()
   })
 })

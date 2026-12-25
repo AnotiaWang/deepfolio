@@ -93,19 +93,21 @@ describe('model rate-limit retry', () => {
     assert.equal(requests(), 3)
   })
 
-  it('uses retry-after-ms and avoids retrying early when the hint exceeds the timer range', async () => {
-    const { model, delays, requests } = mockModel((attempt) =>
-      failedResponse(
-        429,
-        attempt === 1 ? { 'retry-after-ms': '350' } : { 'retry-after': '2147484' },
-      ),
-    )
-    const chunks = await read(model)
-    const failure = chunks.find((chunk) => chunk.type === 'error')?.error
-    assert.ok(APICallError.isInstance(failure))
-    assert.equal(failure.statusCode, 429)
-    assert.deepEqual(delays, [350])
-    assert.equal(requests(), 2)
+  it('uses retry-after-ms and fails fast when Retry-After exceeds the ceiling', async () => {
+    for (const excessiveHeader of ['121', '2147484']) {
+      const { model, delays, requests } = mockModel((attempt) =>
+        failedResponse(
+          429,
+          attempt === 1 ? { 'retry-after-ms': '350' } : { 'retry-after': excessiveHeader },
+        ),
+      )
+      const chunks = await read(model)
+      const failure = chunks.find((chunk) => chunk.type === 'error')?.error
+      assert.ok(APICallError.isInstance(failure))
+      assert.equal(failure.statusCode, 429)
+      assert.deepEqual(delays, [350])
+      assert.equal(requests(), 2)
+    }
   })
 
   it('cancels a wait and prevents another request', async () => {

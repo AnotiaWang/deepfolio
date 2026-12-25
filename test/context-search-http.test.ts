@@ -417,13 +417,13 @@ it('Context native server entrypoint rotates keys, enforces SSRF guards, ignores
     await assert.rejects(() => search.readSource!(sourceUrl, { signal: AbortSignal.timeout(10) }), {
       name: 'TimeoutError',
     })
-    // 5 search key failures leave both keys active (2–3 errors each),
-    // and 5 readSource key failures tip both keys into cooldown.
-    for (const status of [401, 402, 403, 401, 402]) {
+    // With bounded single-pass failover across 2 keys, 3 search + 2 readSource key failures
+    // increment both keys' error counts to MAX_ERRORS (5) and disable them.
+    for (const status of [401, 402, 403]) {
       f.set({ error: 'provider payload' }, status)
       await assert.rejects(() => search('evidence', {}), /HTTP/)
     }
-    for (const status of [403, 401, 402, 403, 401]) {
+    for (const status of [403, 401]) {
       f.set({ error: 'provider payload' }, status)
       await assert.rejects(() => search.readSource!(sourceUrl, {}), /HTTP/)
     }

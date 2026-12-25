@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, it } from 'node:test'
-import { ApiKeyPool, KEY_COOLDOWN_MS, isTransientError } from '../server/utils/api-key-pool.ts'
+import {
+  ApiKeyPool,
+  KEY_COOLDOWN_MS,
+  getApiKeyPool,
+  isTransientError,
+  parseApiKeys,
+} from '../server/utils/api-key-pool.ts'
 
 let cacheDir: string
 
@@ -168,5 +174,75 @@ describe('ApiKeyPool', () => {
       assert.equal(isTransientError({ response: { status } }), false)
     }
     assert.equal(isTransientError(new Error('unauthorized')), false)
+  })
+
+  it('fails over across remaining untried keys once per call on key errors', async () => {
+    const pool = new ApiKeyPool(['bad-key', 'good-key'], 'test', cacheDir)
+    const tried: string[] = []
+    const value = await pool.withKey(
+      async (key) => {
+        tried.push(key)
+        if (key === 'bad-key') throw Object.assign(new Error('unauthorized'), { status: 401 })
+        return `ok:${key}`
+      },
+      { label: 'Test', isKeyError: () => true },
+    )
+    assert.equal(value, 'ok:good-key')
+    assert.deepEqual(tried, ['bad-key', 'good-key'])
+
+    // When every key fails, each active key is tried strictly once even while still active.
+    const allBadTried: string[] = []
+    await assert.rejects(
+      pool.withKey(
+        async (key) => {
+          allBadTried.push(key)
+          throw Object.assign(new Error('forbidden'), { status: 403 })
+        },
+        { label: 'Test', isKeyError: () => true },
+      ),
+      /forbidden/,
+    )
+    assert.deepEqual(allBadTried.sort(), ['bad-key', 'good-key'])
+    assert.equal(allBadTried.length, 2)
+    await pool.flush()
+  })
+
+  it('deduplicates keys in parseApiKeys, constructor, and restore', async () => {
+    assert.deepEqual(parseApiKeys('k1, k2, k1, , k2', 'TEST_KEYS'), ['k1', 'k2'])
+
+    const pool = new ApiKeyPool(['dup-one', 'dup-one', 'dup-two'], 'test', cacheDir)
+    assert.equal(pool.getNextKey(), 'dup-one')
+    assert.equal(pool.getNextKey(), 'dup-two')
+    assert.equal(pool.getNextKey(), 'dup-one')
+    await pool.flush()
+
+    const saved = JSON.parse(readFileSync(cacheFile(), 'utf8'))
+    assert.equal(saved.keys.length, 2)
+    // Duplicate entries in persisted state are deduplicated on restore without breaking matching.
+    saved.keys.push({ ...saved.keys[0], active: false, errorCount: 5 })
+    writeFileSync(cacheFile(), JSON.stringify(saved))
+    const restored = new ApiKeyPool(['dup-one', 'dup-two'], 'test', cacheDir)
+    assert.deepEqual([restored.getNextKey(), restored.getNextKey()], ['dup-two', 'dup-one'])
+    await restored.flush()
+  })
+
+  it('keys getApiKeyPool by provider and keyset fingerprint so rotated keys take effect', async () => {
+    const first = getApiKeyPool('rotate-test', 'key-a, key-b')
+    const sameOrderInvariant = getApiKeyPool('rotate-test', 'key-b, key-a, key-a')
+    assert.equal(first, sameOrderInvariant)
+    const rotated = getApiKeyPool('rotate-test', 'key-c, key-d')
+    assert.notEqual(rotated, first)
+    await first.flush()
+    await rotated.flush()
+  })
+
+  it('persists pool state atomically without leaving temp files behind', async () => {
+    const pool = new ApiKeyPool(['atomic-one', 'atomic-two'], 'test', cacheDir)
+    pool.markKeyError('atomic-one')
+    await pool.flush()
+    const files = readdirSync(cacheDir)
+    assert.deepEqual(files, ['keypool_test.json'])
+    const saved = JSON.parse(readFileSync(cacheFile(), 'utf8'))
+    assert.equal(saved.keys[0].errorCount, 1)
   })
 })

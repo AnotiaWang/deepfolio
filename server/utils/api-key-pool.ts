@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isAbortError } from '~~/shared/utils/abort'
@@ -62,6 +62,11 @@ function fingerprint(key: string) {
   return createHash('sha256').update(key).digest('hex').slice(0, 16)
 }
 
+function keysetFingerprint(keys: readonly string[]) {
+  const normalized = [...new Set(keys)].sort().join('\0')
+  return createHash('sha256').update(normalized).digest('hex').slice(0, 16)
+}
+
 export class ApiKeyPool {
   private currentIndex = 0
   private readonly keys: ApiKeyState[]
@@ -79,7 +84,8 @@ export class ApiKeyPool {
     this.providerName = providerName
     this.now = now
     this.cacheFilePath = path.join(cacheDir, `keypool_${providerName}.json`)
-    this.keys = keys.map((key) => ({ key, active: true, errorCount: 0, disabledUntil: 0 }))
+    const uniqueKeys = [...new Set(keys)]
+    this.keys = uniqueKeys.map((key) => ({ key, active: true, errorCount: 0, disabledUntil: 0 }))
     this.restore()
   }
 
@@ -97,9 +103,14 @@ export class ApiKeyPool {
       return
     }
     const savedKeys = Array.isArray(saved?.keys) ? saved.keys : []
-    const byFingerprint = new Map(savedKeys.map((entry) => [entry?.fingerprint, entry]))
+    const byFingerprint = new Map<string, PersistedPoolState['keys'][number]>()
+    for (const entry of savedKeys) {
+      if (typeof entry?.fingerprint === 'string' && !byFingerprint.has(entry.fingerprint)) {
+        byFingerprint.set(entry.fingerprint, entry)
+      }
+    }
     const matches =
-      savedKeys.length === this.keys.length &&
+      byFingerprint.size === this.keys.length &&
       this.keys.every((state) => byFingerprint.has(fingerprint(state.key)))
     if (!matches) {
       // Legacy plaintext files or a changed key set: overwrite with a fresh state.
@@ -143,10 +154,17 @@ export class ApiKeyPool {
         disabledUntil,
       })),
     }
+    const dir = path.dirname(this.cacheFilePath)
+    const tmpPath = path.join(
+      dir,
+      `.${path.basename(this.cacheFilePath)}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`,
+    )
     try {
-      await fs.promises.mkdir(path.dirname(this.cacheFilePath), { recursive: true })
-      await fs.promises.writeFile(this.cacheFilePath, JSON.stringify(state, null, 2))
+      await fs.promises.mkdir(dir, { recursive: true })
+      await fs.promises.writeFile(tmpPath, JSON.stringify(state, null, 2), { mode: 0o600 })
+      await fs.promises.rename(tmpPath, this.cacheFilePath)
     } catch (error: any) {
+      await fs.promises.unlink(tmpPath).catch(() => {})
       console.error(`[ApiKeyPool] Could not write ${this.cacheFilePath}.`, error?.message)
     }
   }
@@ -196,10 +214,27 @@ export class ApiKeyPool {
     this.schedulePersist()
   }
 
+  private getNextUntriedKey(triedKeys: Set<string>): string | null {
+    this.reviveCooledDownKeys()
+    const activeKeys = this.keys.filter((k) => k.active)
+    if (activeKeys.length === 0) return null
+    if (this.currentIndex >= activeKeys.length) this.currentIndex = 0
+    for (let offset = 0; offset < activeKeys.length; offset++) {
+      const idx = (this.currentIndex + offset) % activeKeys.length
+      const candidate = activeKeys[idx]!
+      if (!triedKeys.has(candidate.key)) {
+        this.currentIndex = (idx + 1) % activeKeys.length
+        this.schedulePersist()
+        return candidate.key
+      }
+    }
+    return null
+  }
+
   /**
    * Runs `request` with the next active key and records the outcome.
-   * Aborts and transient failures never count against a key by default;
-   * `isKeyError` overrides which failures do.
+   * Aborts and transient/non-key failures never count against a key or fail over;
+   * key errors trigger a bounded single-pass failover across remaining untried keys.
    */
   async withKey<T>(
     request: (key: string) => Promise<T>,
@@ -209,16 +244,26 @@ export class ApiKeyPool {
       isKeyError?: (error: unknown) => boolean
     },
   ): Promise<T> {
-    const key = this.getNextKey()
-    if (!key) throw new Error(`No active ${options.label} API keys available.`)
-    try {
-      const result = await request(key)
-      this.markKeySuccess(key)
-      return result
-    } catch (error) {
-      if (options.signal?.aborted || isAbortError(error)) throw error
-      if (options.isKeyError?.(error) ?? !isTransientError(error)) this.markKeyError(key)
-      throw error
+    const triedKeys = new Set<string>()
+    let lastError: unknown
+    while (true) {
+      const key = this.getNextUntriedKey(triedKeys)
+      if (!key) {
+        if (triedKeys.size > 0) throw lastError
+        throw new Error(`No active ${options.label} API keys available.`)
+      }
+      triedKeys.add(key)
+      try {
+        const result = await request(key)
+        this.markKeySuccess(key)
+        return result
+      } catch (error) {
+        if (options.signal?.aborted || isAbortError(error)) throw error
+        const isKeyFailure = options.isKeyError?.(error) ?? !isTransientError(error)
+        if (!isKeyFailure) throw error
+        this.markKeyError(key)
+        lastError = error
+      }
     }
   }
 }
@@ -227,10 +272,14 @@ export function parseApiKeys(envValue: string | undefined, envName: string): str
   if (!envValue) {
     throw new Error(`${envName} environment variable not set.`)
   }
-  const keys = envValue
-    .split(',')
-    .map((key) => key.trim())
-    .filter((key) => key)
+  const keys = [
+    ...new Set(
+      envValue
+        .split(',')
+        .map((key) => key.trim())
+        .filter((key) => key),
+    ),
+  ]
   if (keys.length === 0) {
     throw new Error(`${envName} environment variable is empty or contains only commas.`)
   }
@@ -239,12 +288,14 @@ export function parseApiKeys(envValue: string | undefined, envName: string): str
 
 const pools = new Map<string, ApiKeyPool>()
 
-/** One pool per provider for the lifetime of the server process. */
+/** One pool per provider + normalized keyset fingerprint for the lifetime of the process. */
 export function getApiKeyPool(providerName: string, rawKeys: string | undefined) {
-  let pool = pools.get(providerName)
+  const keys = parseApiKeys(rawKeys, 'NUXT_WEB_SEARCH_API_KEY')
+  const cacheKey = `${providerName}:${keysetFingerprint(keys)}`
+  let pool = pools.get(cacheKey)
   if (!pool) {
-    pool = new ApiKeyPool(parseApiKeys(rawKeys, 'NUXT_WEB_SEARCH_API_KEY'), providerName)
-    pools.set(providerName, pool)
+    pool = new ApiKeyPool(keys, providerName)
+    pools.set(cacheKey, pool)
   }
   return pool
 }
