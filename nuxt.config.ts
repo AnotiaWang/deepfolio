@@ -48,6 +48,10 @@ export default defineNuxtConfig({
           : 900_000,
       ),
       agentIdleTimeoutMs: positiveInteger(process.env.NUXT_PUBLIC_AGENT_IDLE_TIMEOUT_MS, 180_000),
+      // Opt-in analytics & update notifications (disabled by default)
+      umamiScriptUrl: process.env.NUXT_PUBLIC_UMAMI_SCRIPT_URL || '',
+      umamiWebsiteId: process.env.NUXT_PUBLIC_UMAMI_WEBSITE_ID || '',
+      updateCheckUrl: process.env.NUXT_PUBLIC_UPDATE_CHECK_URL || '',
     },
     // Private server-only configuration
     aiApiKey: process.env.NUXT_AI_API_KEY,

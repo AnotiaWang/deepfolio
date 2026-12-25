@@ -2,31 +2,43 @@
   import { useIntervalFn } from '@vueuse/core'
   // @ts-expect-error
   import semverGt from 'semver/functions/gt'
-  import type VersionMeta from '~~/public/version.json'
+  import {
+    parseRemoteVersionPayload,
+    resolveUpdateCheckUrl,
+  } from '~~/shared/utils/public-telemetry'
 
   const { t } = useI18n()
   const toast = useToast()
   const runtimeConfig = useRuntimeConfig()
   const { dismissUpdateVersion } = storeToRefs(useConfigStore())
 
+  const updateCheckUrl = resolveUpdateCheckUrl(runtimeConfig.public.updateCheckUrl)
   const interval = 5 * 60 * 1000
   let lastCheck: Date | undefined
 
+  const isNewerVersion = (remoteVersion: string, currentVersion: string) => {
+    try {
+      return Boolean(semverGt(remoteVersion, currentVersion))
+    } catch {
+      return false
+    }
+  }
+
   const checkUpdate = async () => {
-    if (import.meta.dev) return
+    if (import.meta.dev || !updateCheckUrl) return
     if (lastCheck && new Date().getTime() - lastCheck.getTime() < interval) {
       return
     }
     lastCheck = new Date()
     try {
-      const response = (await $fetch(
-        'https://deep-research.ataw.top/version.json',
-      )) as typeof VersionMeta
+      const response: unknown = await $fetch(updateCheckUrl)
+      const remoteVersion = parseRemoteVersionPayload(response)
+      if (!remoteVersion) return
 
-      const hasNewVersion = semverGt(response.version, runtimeConfig.public.version)
-      if (hasNewVersion && dismissUpdateVersion.value !== response.version) {
+      const hasNewVersion = isNewerVersion(remoteVersion, runtimeConfig.public.version)
+      if (hasNewVersion && dismissUpdateVersion.value !== remoteVersion) {
         toast.add({
-          title: t('autoUpdate.newVersionTitle', [response.version]),
+          title: t('autoUpdate.newVersionTitle', [remoteVersion]),
           description: t('autoUpdate.newVersionDescription'),
           color: 'info',
           duration: 10_000,
@@ -43,38 +55,40 @@
               color: 'info',
               variant: 'subtle',
               onClick: () => {
-                dismissUpdateVersion.value = response.version
+                dismissUpdateVersion.value = remoteVersion
               },
             },
           ],
         })
       }
-    } catch (error) {
-      console.error('检查更新失败:', error)
+    } catch {
+      // Fail quietly so self-hosted or offline instances do not log noisy errors.
     }
   }
 
-  // 每 3 分钟检查一次更新
-  const { pause, resume } = useIntervalFn(checkUpdate, interval, {
-    immediate: true,
-    immediateCallback: true,
-  })
+  if (!import.meta.dev && updateCheckUrl) {
+    // Check for updates every 5 minutes
+    const { pause, resume } = useIntervalFn(checkUpdate, interval, {
+      immediate: true,
+      immediateCallback: true,
+    })
 
-  // 当页面不可见时暂停检查
-  const visibility = useDocumentVisibility()
-  const focus = useWindowFocus()
+    // Pause checks while the page is hidden or unfocused
+    const visibility = useDocumentVisibility()
+    const focus = useWindowFocus()
 
-  watch(
-    [visibility, focus],
-    ([visible, focused]) => {
-      if (visible === 'visible' && focused) {
-        resume()
-      } else {
-        pause()
-      }
-    },
-    { immediate: true },
-  )
+    watch(
+      [visibility, focus],
+      ([visible, focused]) => {
+        if (visible === 'visible' && focused) {
+          resume()
+        } else {
+          pause()
+        }
+      },
+      { immediate: true },
+    )
+  }
 </script>
 
 <template></template>

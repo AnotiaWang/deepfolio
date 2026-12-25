@@ -3,6 +3,7 @@
   import { isExcludedSource } from '~~/lib/core/research-blackboard'
   import type { ResearchGraphNode, ResearchGraphSnapshot } from '~~/shared/types/agent-thread'
   import type { ResearchLearning } from '~~/shared/types/research-session'
+  import { resolveUpdateCheckUrl } from '~~/shared/utils/public-telemetry'
   import { toClientErrorMessage } from '~~/shared/utils/redact'
   import { normalizeReadableUrl } from '~~/shared/utils/source-url'
   import ArtifactPane from './ArtifactPane.vue'
@@ -14,6 +15,8 @@
 
   const store = useThreadsStore()
   const config = useConfigStore()
+  const runtimeConfig = useRuntimeConfig()
+  const updateCheckEnabled = Boolean(resolveUpdateCheckUrl(runtimeConfig.public.updateCheckUrl))
   const { t, availableLocales } = useI18n()
   const toast = useToast()
   const harness = useAgentHarness((title) => toast.add({ title, color: 'warning' }))
@@ -495,7 +498,7 @@
     <ConfigManager />
     <AccessPasswordModal v-if="config.isServerMode" />
     <ClientOnly>
-      <AutoUpdateToast />
+      <AutoUpdateToast v-if="updateCheckEnabled" />
     </ClientOnly>
   </div>
 </template>
