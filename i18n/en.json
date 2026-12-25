@@ -696,6 +696,11 @@
       "retryStep": "Retry last step",
       "staleLaunch": "This research changed while starting. Please try again."
     },
+    "persistence": {
+      "banner": "Changes could not be saved locally: {error}",
+      "export": "Export backup",
+      "dismiss": "Dismiss storage warning"
+    },
     "status": {
       "idle": "Idle",
       "running": "Running",

@@ -235,6 +235,37 @@ it('keeps the legacy localStorage backup if only in-memory storage is available'
   assert.equal((await storage.getThread('old'))?.activeReportId, 'old-r1')
 })
 
+it('marks migration complete on corrupted legacy JSON while deferring when getItem throws', async () => {
+  const blockedStorage = { ...createMemoryThreadStorage(), persistent: true }
+  assert.equal(
+    await migrateV1History(blockedStorage, {
+      getItem: () => {
+        throw new Error('storage blocked')
+      },
+      removeItem: () => assert.fail('Should not remove legacy key when read failed'),
+    }),
+    0,
+  )
+  assert.equal(await blockedStorage.getMeta(MIGRATED_HISTORY_KEY), undefined)
+
+  let removals = 0
+  const corruptStorage = { ...createMemoryThreadStorage(), persistent: true }
+  assert.equal(
+    await migrateV1History(corruptStorage, {
+      getItem: () => '{corrupted legacy json',
+      removeItem: () => {
+        removals++
+      },
+    }),
+    0,
+  )
+  assert.equal(
+    (await corruptStorage.getMeta<{ version: number }>(MIGRATED_HISTORY_KEY))?.version,
+    2,
+  )
+  assert.equal(removals, 1)
+})
+
 it('repairs every dangling tool call as a paired interrupted tool result without touching completed evidence', () => {
   const thread = migrateHistoryItemToThread(legacy)
   thread.status = 'running'

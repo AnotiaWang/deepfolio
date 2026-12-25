@@ -21,12 +21,28 @@ function toCloneable<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value))
 }
 
-// A coordinator hands the adapters a detached, JSON-compatible value. Direct writes
+function isDataCloneError(error: unknown): boolean {
+  return Boolean(
+    error && typeof error === 'object' && (error as { name?: unknown }).name === 'DataCloneError',
+  )
+}
+
+function toStructuredCloneable<T>(value: T): T {
+  if (value === undefined) return value
+  try {
+    return structuredClone(value)
+  } catch (error) {
+    if (isDataCloneError(error)) return toCloneable(value)
+    throw error
+  }
+}
+
+// A coordinator hands the adapters a detached, cloneable value. Direct writes
 // still take their own copy, including writes from reactive or otherwise mutable callers.
 const preparedThreadWrites = new WeakSet<ResearchThread>()
 
-function prepareThreadWrite(thread: ResearchThread): ResearchThread {
-  const snapshot = toCloneable(thread)
+function prepareThreadWrite(thread: ResearchThread, preferFastClone = false): ResearchThread {
+  const snapshot = preferFastClone ? toStructuredCloneable(thread) : toCloneable(thread)
   preparedThreadWrites.add(snapshot)
   return snapshot
 }
@@ -275,8 +291,14 @@ export class ThreadWriteCoordinator {
           try {
             const prepared = preparedThreadWrites.has(snapshot)
               ? snapshot
-              : prepareThreadWrite(snapshot)
-            await this.storage.putThread(prepared)
+              : prepareThreadWrite(snapshot, true)
+            try {
+              await this.storage.putThread(prepared)
+            } catch (error) {
+              if (!isDataCloneError(error)) throw error
+              const fallback = prepareThreadWrite(snapshot, false)
+              await this.storage.putThread(fallback)
+            }
           } catch (error) {
             this.options.onError?.(id, error)
             if (!this.deleted.has(id)) {

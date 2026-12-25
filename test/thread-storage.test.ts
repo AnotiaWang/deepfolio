@@ -447,13 +447,13 @@ it('flushes one in-flight write per ID, coalesces streamed snapshots and snapsho
   assert.equal((await storage.getThread('one'))?.title, 'latest')
 })
 
-it('debounces after an ordinary in-flight write and only serializes the latest immutable snapshot', async (t) => {
+it('debounces after an ordinary in-flight write and fast-clones only the latest immutable snapshot', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const storage = createMemoryThreadStorage()
   const put = storage.putThread
   const releaseFirst = Promise.withResolvers<void>()
   const written = t.mock.fn()
-  const toJSON = t.mock.fn((snapshot: ResearchThread) => snapshot)
+  const stringify = t.mock.method(JSON, 'stringify')
   const puts: string[] = []
   storage.putThread = async (snapshot) => {
     puts.push(snapshot.title)
@@ -461,20 +461,15 @@ it('debounces after an ordinary in-flight write and only serializes the latest i
     await put(snapshot)
   }
   const coordinator = new ThreadWriteCoordinator(storage, { onWritten: written })
-  function immutable(title: string) {
-    const snapshot = Object.freeze(thread('one', title))
-    return Object.freeze({ ...snapshot, toJSON: () => toJSON(snapshot) })
-  }
+  const immutable = (title: string) => Object.freeze(thread('one', title))
 
   coordinator.schedule(immutable('first'), true)
-  assert.equal(toJSON.mock.callCount(), 0)
   t.mock.timers.tick(400)
   await setImmediate()
   assert.deepEqual(puts, ['first'])
   assert.equal(written.mock.callCount(), 0)
   coordinator.schedule(immutable('dropped'), true)
   coordinator.schedule(immutable('latest'), true)
-  assert.equal(toJSON.mock.callCount(), 1)
 
   releaseFirst.resolve()
   await setImmediate()
@@ -486,7 +481,26 @@ it('debounces after an ordinary in-flight write and only serializes the latest i
   await setImmediate()
   assert.deepEqual(puts, ['first', 'latest'])
   assert.equal(written.mock.callCount(), 2)
-  assert.equal(toJSON.mock.callCount(), 2)
+  assert.equal(stringify.mock.callCount(), 0)
+})
+
+it('falls back to JSON cloning when an immutable snapshot throws DataCloneError', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const storage = createMemoryThreadStorage()
+  const toJSON = t.mock.fn((snapshot: ResearchThread) => snapshot)
+  const coordinator = new ThreadWriteCoordinator(storage)
+  function proxyLikeImmutable(title: string) {
+    const snapshot = Object.freeze(thread('one', title))
+    return Object.freeze({ ...snapshot, toJSON: () => toJSON(snapshot) })
+  }
+
+  coordinator.schedule(proxyLikeImmutable('dropped'), true)
+  coordinator.schedule(proxyLikeImmutable('latest'), true)
+  assert.equal(toJSON.mock.callCount(), 0)
+  t.mock.timers.tick(400)
+  await setImmediate()
+  assert.equal(toJSON.mock.callCount(), 1)
+  assert.equal((await storage.getThread('one'))?.title, 'latest')
 })
 
 it('promotes a debounced in-flight write to a flush barrier and waits for the latest commit', async (t) => {

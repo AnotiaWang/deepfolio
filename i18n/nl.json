@@ -696,6 +696,11 @@
       "retryStep": "Vorige stap opnieuw proberen",
       "staleLaunch": "Dit onderzoek is gewijzigd tijdens het starten. Probeer het opnieuw."
     },
+    "persistence": {
+      "banner": "Wijzigingen konden niet lokaal worden opgeslagen: {error}",
+      "export": "Back-up exporteren",
+      "dismiss": "Opslagwaarschuwing sluiten"
+    },
     "status": {
       "idle": "Inactief",
       "running": "Bezig",

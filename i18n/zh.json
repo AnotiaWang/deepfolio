@@ -696,6 +696,11 @@
       "retryStep": "重试上一步",
       "staleLaunch": "启动过程中研究状态已变化，请重试。"
     },
+    "persistence": {
+      "banner": "更改未能保存到本地：{error}",
+      "export": "导出备份",
+      "dismiss": "关闭存储警告"
+    },
     "status": {
       "idle": "空闲",
       "running": "研究中",

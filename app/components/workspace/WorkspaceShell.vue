@@ -99,6 +99,7 @@
   })
   const dragging = ref(false)
   const creatingThread = ref(false)
+  const persistenceBannerDismissed = ref(false)
 
   onMounted(async () => {
     await store.init()
@@ -106,7 +107,10 @@
   watch(
     () => store.persistenceError,
     (description) => {
-      if (description) toast.add({ description, color: 'warning', icon: 'i-lucide-database' })
+      if (description) {
+        persistenceBannerDismissed.value = false
+        toast.add({ description, color: 'warning', icon: 'i-lucide-database' })
+      }
     },
   )
   watch(desktop, () => (sidebarOverlayOpen.value = false))
@@ -423,6 +427,47 @@
       @toggle-sidebar="sidebarOpen = !sidebarOpen"
       @update:active-tab="showArtifact"
     />
+    <div
+      v-if="store.persistenceError && !persistenceBannerDismissed"
+      role="alert"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-accent-pending)]/30 bg-[var(--ws-surface-subtle)] px-4 py-2 text-xs text-[var(--ws-ink-secondary)] sm:px-5"
+    >
+      <span class="flex min-w-0 flex-1 items-center gap-2">
+        <UIcon
+          name="i-lucide-database"
+          class="size-3.5 shrink-0 text-[var(--ws-accent-pending)]"
+          aria-hidden="true"
+        />
+        <span class="min-w-0 break-words">
+          {{
+            t('workspace.persistence.banner', {
+              error: toClientErrorMessage(store.persistenceError),
+            })
+          }}
+        </span>
+      </span>
+      <div class="flex shrink-0 items-center gap-1">
+        <UButton
+          v-if="store.threads.length"
+          size="xs"
+          color="neutral"
+          variant="soft"
+          icon="i-lucide-download"
+          @click="store.exportAllThreadsJson()"
+        >
+          {{ t('workspace.persistence.export') }}
+        </UButton>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-x"
+          square
+          :aria-label="t('workspace.persistence.dismiss')"
+          @click="persistenceBannerDismissed = true"
+        />
+      </div>
+    </div>
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <ThreadSidebar
         v-model:open="sidebarOpen"

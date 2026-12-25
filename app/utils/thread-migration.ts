@@ -325,12 +325,20 @@ export async function migrateV1History(
   )
   let localReadSucceeded = false
   let local: unknown
+  let raw: string | null | undefined
   try {
-    const raw = (legacyStorage ?? globalThis.localStorage)?.getItem(LEGACY_HISTORY_KEY)
-    if (raw) local = JSON.parse(raw)
+    raw = (legacyStorage ?? globalThis.localStorage)?.getItem(LEGACY_HISTORY_KEY)
     localReadSucceeded = true
   } catch {
     // Unavailable localStorage must not stop recovery of the IndexedDB source.
+  }
+  if (localReadSucceeded && raw) {
+    try {
+      local = JSON.parse(raw)
+    } catch (error) {
+      // Corrupted legacy JSON is unrecoverable; keep localReadSucceeded true so migration does not loop.
+      if (!(error instanceof SyntaxError)) localReadSucceeded = false
+    }
   }
   const combined = new Map<string, ResearchHistoryItem>()
   for (const item of [

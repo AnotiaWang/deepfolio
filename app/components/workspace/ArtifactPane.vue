@@ -10,7 +10,7 @@
   import type { ArtifactTab } from './WorkspaceTopbar.vue'
   import CitationPopover from './CitationPopover.vue'
   import EvidenceSheet from './EvidenceSheet.vue'
-  import GraphView from './GraphView.vue'
+  import type GraphViewComponent from './GraphView.vue'
   import ReportView from './ReportView.vue'
   import SourcesView, {
     type AuditedSourceItem,
@@ -70,7 +70,15 @@
   let lastReportScan = -Infinity
   let reportIndexDirty = false
   let indexedWhileStreaming = false
-  const graphView = useTemplateRef<InstanceType<typeof GraphView>>('graphView')
+  const GraphView = defineAsyncComponent(() => import('./GraphView.vue'))
+  const graphView = useTemplateRef<InstanceType<typeof GraphViewComponent>>('graphView')
+  const pendingFocusNodeId = ref<string | null>(null)
+  watch(graphView, (instance) => {
+    if (!instance || !pendingFocusNodeId.value) return
+    const nodeId = pendingFocusNodeId.value
+    pendingFocusNodeId.value = null
+    void instance.focusNode(nodeId)
+  })
   const graphVisited = ref(props.activeTab === 'graph')
   watch(
     () => props.activeTab,
@@ -144,7 +152,10 @@
     },
     { flush: 'post' },
   )
-  onBeforeUnmount(() => clearTimeout(reportScanTimer))
+  onBeforeUnmount(() => {
+    clearTimeout(reportScanTimer)
+    pendingFocusNodeId.value = null
+  })
 
   async function locateReportCitation(target: ReportCitationTarget) {
     if (reportIndexDirty) refreshReportIndex()
@@ -170,8 +181,13 @@
 
   defineExpose({
     focusNode: async (nodeId: string) => {
+      pendingFocusNodeId.value = nodeId
       await nextTick()
-      await graphView.value?.focusNode(nodeId)
+      if (graphView.value) {
+        const targetId = pendingFocusNodeId.value
+        pendingFocusNodeId.value = null
+        if (targetId) await graphView.value.focusNode(targetId)
+      }
     },
     fitGraph: () => graphView.value?.fitGraph(),
   })
