@@ -4,16 +4,14 @@ on:
   push:
     branches:
       - main  # 当推送到 main 分支时触发
-    tags:
-      - 'v*'  # 推送版本标签时发布对应版本的镜像
   release:
-    types: [published]
+    types: [published]  # 发布 GitHub Release 时构建对应版本镜像，避免与 tag 推送重复触发
   workflow_dispatch:  # 允许手动触发
 
 permissions:
   contents: read
 
-# 标签推送和 Release 发布可能先后触发；同一引用串行执行，避免并发发布。
+# 同一引用串行执行，避免并发发布。
 concurrency:
   group: docker-publish-${{ github.ref }}
   cancel-in-progress: false
