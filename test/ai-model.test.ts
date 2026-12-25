@@ -37,7 +37,6 @@ it('resolves Zod 4 in the AI SDK, its adapters, and current consumers', () => {
     '@ai-sdk/openai-compatible',
     '@openrouter/ai-sdk-provider',
     '@modelcontextprotocol/sdk/client/index.js',
-    '@tavily/core',
   ]) {
     assert.match(zodVersionFor(name), /^4\./, name)
   }

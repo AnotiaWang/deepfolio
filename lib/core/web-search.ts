@@ -31,8 +31,6 @@ import {
   searchWithTinyFish,
 } from '~~/lib/core/tinyfish-search'
 import axios from 'axios'
-import type { Document, SearchResultWeb, SearchResultNews } from '@mendable/firecrawl-js'
-import type { TavilyExtractResponse, TavilySearchResponse } from '@tavily/core'
 import {
   searchConstraintsSchema,
   resolveSearchPlan,
@@ -122,15 +120,38 @@ interface SerplySearchResult {
   }
 }
 
-type TavilySearchResult = Pick<
-  TavilySearchResponse['results'][number],
-  'content' | 'score' | 'title' | 'url'
-> & {
-  published_date?: TavilySearchResponse['results'][number]['publishedDate']
+interface FirecrawlDocument {
+  markdown?: string
+  metadata?: {
+    title?: string
+    sourceURL?: string
+  }
 }
 
-type TavilyExtractResult = Pick<TavilyExtractResponse['results'][number], 'url'> & {
-  raw_content?: TavilyExtractResponse['results'][number]['rawContent']
+interface FirecrawlSearchResultWeb {
+  url: string
+  title?: string
+  description?: string
+}
+
+interface FirecrawlSearchResultNews {
+  url?: string
+  title?: string
+  snippet?: string
+  date?: string
+}
+
+interface TavilySearchResult {
+  title: string
+  url: string
+  content: string
+  score: number
+  published_date?: string
+}
+
+interface TavilyExtractResult {
+  url: string
+  raw_content?: string
 }
 
 /** Keeps the HTTP status so the server key pool can tell key failures from outages. */
@@ -164,11 +185,12 @@ export function resolveWebSearchApiBase(
 }
 
 export function mapFirecrawlResults(
-  items: Array<Document | SearchResultWeb | SearchResultNews> | undefined,
+  items:
+    Array<FirecrawlDocument | FirecrawlSearchResultWeb | FirecrawlSearchResultNews> | undefined,
 ): WebSearchResult[] {
   return (items ?? []).flatMap((item) => {
     if (!item || typeof item !== 'object') return []
-    const r = item as Document & SearchResultWeb & SearchResultNews
+    const r = item as FirecrawlDocument & FirecrawlSearchResultWeb & FirecrawlSearchResultNews
     const url = r.url ?? r.metadata?.sourceURL
     const content = r.markdown || r.snippet || r.description
     if (!url || !content) return []
@@ -323,8 +345,8 @@ async function searchWithFirecrawlCompatible(
   const maxResults = options.maxResults ?? 5
   if (maxResults <= 0) throw new Error('limit must be positive')
   const results = await requestFirecrawl<{
-    web?: Array<Document | SearchResultWeb>
-    news?: Array<Document | SearchResultNews>
+    web?: Array<FirecrawlDocument | FirecrawlSearchResultWeb>
+    news?: Array<FirecrawlDocument | FirecrawlSearchResultNews>
   }>(
     apiUrl,
     config.apiKey,
@@ -795,7 +817,7 @@ export function createReadSource(config: WebSearchConfig): ReadSourceFunction | 
   if (config.provider === 'firecrawl')
     return async (url, { signal }) => {
       if (!url.trim()) throw new Error('URL cannot be empty')
-      const result = await requestFirecrawl<Document>(
+      const result = await requestFirecrawl<FirecrawlDocument>(
         config.apiBase || FIRECRAWL_DEFAULT_API_BASE,
         config.apiKey,
         'scrape',
