@@ -1,5 +1,13 @@
 import type { ReadSourceFunction } from '~~/lib/core/read-source'
-import { createSearchRequestSignal } from '~~/lib/core/search-request'
+import {
+  clampMaxResults,
+  createSearchRequestSignal,
+  isRecord,
+  readHeaderApiKey,
+  redactProviderText,
+  SearchProviderHttpError,
+  trimmedString,
+} from '~~/lib/core/search-request'
 import type { WebSearchConfig, WebSearchOptions } from '~~/lib/core/web-search'
 import type { WebSearchResult } from '~~/shared/types/types'
 import { abortable, throwIfAborted } from '~~/shared/utils/abort'
@@ -20,7 +28,6 @@ export const TINYFISH_SEARCH_ENDPOINT = 'https://api.search.tinyfish.ai'
 export const TINYFISH_FETCH_ENDPOINT = 'https://api.fetch.tinyfish.ai'
 /** Identifies DeepFolio traffic to TinyFish. */
 export const TINYFISH_CLIENT_NAME = 'deepfolio'
-const DEFAULT_RESULTS = 5
 const MAX_QUERY_CHARS = 2000
 const MAX_DOMAIN_FILTER_CHARS = 1000
 const MINUTES_BY_TIME_RANGE = { day: 1440, week: 10_080, month: 43_200, year: 525_600 }
@@ -36,38 +43,22 @@ export interface TinyFishFilters {
   language?: string
 }
 
-interface TinyFishSearchResult {
-  url?: unknown
-  title?: unknown
-  snippet?: unknown
-  date?: unknown
-}
-
 interface TinyFishFetchResponse {
   results?: { url?: unknown; final_url?: unknown; title?: unknown; text?: unknown }[]
   errors?: unknown[]
 }
 
-class TinyFishHttpError extends Error {
-  readonly status: number
-
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
-}
-
 /** 401 is a bad key and 402 is out of credits; search 403 is an upstream refusal. */
 export function isTinyFishKeyError(error: unknown) {
-  return error instanceof TinyFishHttpError && [401, 402].includes(error.status)
+  return (
+    error instanceof SearchProviderHttpError &&
+    error.provider === 'tinyfish' &&
+    [401, 402].includes(error.status)
+  )
 }
 
 function readApiKey(config: WebSearchConfig) {
-  const apiKey = config.apiKey?.trim()
-  if (!apiKey) throw new Error('TinyFish API key is required')
-  // fetch() echoes a rejected header value in its error, so never let it see one.
-  if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new Error('TinyFish API key has invalid characters')
-  return apiKey
+  return readHeaderApiKey(config.apiKey, 'TinyFish', 'TinyFish API key is required')
 }
 
 function headers(apiKey: string): Record<string, string> {
@@ -82,17 +73,15 @@ async function errorDetail(response: Response, signal: AbortSignal | undefined) 
   const data = (await abortable(response.json(), signal).catch(() => undefined)) as
     { error?: unknown; message?: unknown } | undefined
   throwIfAborted(signal)
-  const nested = data?.error && typeof data.error === 'object' ? data.error : undefined
-  const detail =
-    (nested as { message?: unknown } | undefined)?.message ?? data?.message ?? data?.error
+  const nested = isRecord(data?.error) ? data.error : undefined
+  const detail = nested?.message ?? data?.message ?? data?.error
   return typeof detail === 'string' ? detail.trim() : ''
 }
 
 async function failed(label: string, response: Response, apiKey: string, signal?: AbortSignal) {
-  const detail = (await errorDetail(response, signal))
-    .replaceAll(apiKey, '[redacted]')
-    .slice(0, 300)
-  return new TinyFishHttpError(
+  const detail = redactProviderText(await errorDetail(response, signal), apiKey)
+  return new SearchProviderHttpError(
+    'tinyfish',
     `TinyFish ${label} failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
     response.status,
   )
@@ -128,10 +117,7 @@ export async function searchWithTinyFish(
   const apiKey = readApiKey(config)
   if (query.length > MAX_QUERY_CHARS)
     throw new Error(`TinyFish search queries must be at most ${MAX_QUERY_CHARS} characters`)
-  const requested = options.maxResults ?? DEFAULT_RESULTS
-  const maxResults = Number.isFinite(requested)
-    ? Math.max(Math.trunc(requested), 1)
-    : DEFAULT_RESULTS
+  const maxResults = clampMaxResults(options.maxResults)
   const params = new URLSearchParams({ query, ...buildTinyFishFilters(options).tinyfish })
   const signal = createSearchRequestSignal(options.signal)
 
@@ -149,11 +135,12 @@ export async function searchWithTinyFish(
   const data = (await abortable(response.json(), signal)) as { results?: unknown }
   if (!Array.isArray(data?.results))
     throw new Error('TinyFish search failed: unexpected response shape')
-  return (data.results as TinyFishSearchResult[])
+  return data.results
     .flatMap<WebSearchResult>((r) => {
-      const url = typeof r?.url === 'string' ? r.url.trim() : ''
-      const content = typeof r?.snippet === 'string' ? r.snippet.trim() : ''
-      if (!isReadableUrl(url) || !content) return []
+      if (!isRecord(r)) return []
+      const url = trimmedString(r.url)
+      const content = trimmedString(r.snippet)
+      if (!url || !isReadableUrl(url) || !content) return []
       return [
         {
           content,
@@ -193,7 +180,7 @@ export function createTinyFishReadSource(config: WebSearchConfig): ReadSourceFun
     // Per-URL failures (blocked, timeout, not found) arrive in `errors` with HTTP 200.
     const result = data?.results?.[0]
     if (!result || typeof result.text !== 'string' || !result.text.trim()) return undefined
-    const rawFinalUrl = typeof result.final_url === 'string' ? result.final_url.trim() : ''
+    const rawFinalUrl = trimmedString(result.final_url)
     if (rawFinalUrl && !isReadableUrl(rawFinalUrl)) return undefined
     return {
       url,

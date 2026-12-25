@@ -1,23 +1,20 @@
 import type { ReadSourceFunction } from '~~/lib/core/read-source'
-import { createSearchRequestSignal } from '~~/lib/core/search-request'
+import {
+  clampMaxResults,
+  createSearchRequestSignal,
+  getSearchFailureCode,
+  isRecord,
+  readHeaderApiKey,
+  SearchProviderHttpError,
+  trimmedString,
+} from '~~/lib/core/search-request'
 import type { WebSearchConfig, WebSearchOptions } from '~~/lib/core/web-search'
 import type { WebSearchResult } from '~~/shared/types/types'
 import { abortable, createAbortError, isAbortError, throwIfAborted } from '~~/shared/utils/abort'
-import { getSearchFailureReason } from '~~/shared/utils/search-failure'
 import { isReadableUrl } from '~~/shared/utils/source-url'
 import type { SearchLimitation } from '~~/shared/utils/search-plan'
 
 export const CONTEXT_API_BASE = 'https://api.context.dev/v1'
-
-class ContextHttpError extends Error {
-  readonly status: number
-  readonly errorCode?: 'ACCESS_POLICY_DENIED'
-  constructor(status: number, errorCode?: 'ACCESS_POLICY_DENIED') {
-    super(`Context.dev Error: HTTP ${status}`)
-    this.status = status
-    this.errorCode = errorCode
-  }
-}
 
 class ContextQueryError extends Error {
   constructor() {
@@ -27,7 +24,8 @@ class ContextQueryError extends Error {
 
 export function isContextKeyError(error: unknown) {
   return (
-    error instanceof ContextHttpError &&
+    error instanceof SearchProviderHttpError &&
+    error.provider === 'context' &&
     [401, 402, 403].includes(error.status) &&
     error.errorCode !== 'ACCESS_POLICY_DENIED'
   )
@@ -54,14 +52,9 @@ async function contextPolicyCode(response: Response, signal?: AbortSignal) {
       text += decoder.decode(value, { stream: true })
     }
     const data: unknown = JSON.parse(text + decoder.decode())
-    if (
-      data &&
-      typeof data === 'object' &&
-      !Array.isArray(data) &&
-      'error_code' in data &&
-      data.error_code === 'ACCESS_POLICY_DENIED'
-    )
+    if (isRecord(data) && 'error_code' in data && data.error_code === 'ACCESS_POLICY_DENIED') {
       return 'ACCESS_POLICY_DENIED' as const
+    }
   } catch {
     if (signal?.aborted) throwIfAborted(signal)
   } finally {
@@ -103,10 +96,7 @@ async function requestContext(
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const apiKey = config.apiKey?.trim()
-  if (!apiKey) throw new Error('Context.dev API key not set')
-  // fetch() echoes a rejected header value in its error, so never let it see one.
-  if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new Error('Context.dev API key has invalid characters')
+  const apiKey = readHeaderApiKey(config.apiKey, 'Context.dev')
   throwIfAborted(signal)
   let response: Response
   try {
@@ -123,34 +113,37 @@ async function requestContext(
   } catch (error) {
     rethrowAbortIfNeeded(error, signal)
     // Transport diagnostics can include the Authorization header or escaped credentials.
-    const reason = getSearchFailureReason(error)
+    const code = getSearchFailureCode(error)
     const failure = new TypeError('Context.dev request failed')
-    if (reason === 'network') Object.assign(failure, { code: 'ERR_NETWORK' })
-    if (reason === 'timeout') Object.assign(failure, { code: 'ETIMEDOUT' })
+    if (code) Object.assign(failure, { code })
     throw failure
   }
   if (!response.ok) {
     const errorCode =
       response.status === 403 ? await contextPolicyCode(response, signal) : undefined
     if (response.status !== 403) await response.body?.cancel().catch(() => undefined)
-    throw new ContextHttpError(response.status, errorCode)
+    throw new SearchProviderHttpError(
+      'context',
+      `Context.dev Error: HTTP ${response.status}`,
+      response.status,
+      errorCode,
+    )
   }
   let data: unknown
   try {
     data = await abortable(response.json(), signal)
   } catch (error) {
     rethrowAbortIfNeeded(error, signal)
-    const reason = getSearchFailureReason(error)
-    if (reason === 'network' || reason === 'timeout') {
+    const code = getSearchFailureCode(error)
+    if (code) {
       const failure = new TypeError('Context.dev request failed')
-      Object.assign(failure, { code: reason === 'network' ? 'ERR_NETWORK' : 'ETIMEDOUT' })
+      Object.assign(failure, { code })
       throw failure
     }
     throw new Error('Context.dev returned invalid JSON')
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data))
-    throw new Error('Context.dev returned an invalid response')
-  return data as Record<string, unknown>
+  if (!isRecord(data)) throw new Error('Context.dev returned an invalid response')
+  return data
 }
 
 export async function searchWithContext(
@@ -158,14 +151,14 @@ export async function searchWithContext(
   query: string,
   options: WebSearchOptions,
 ): Promise<WebSearchResult[]> {
-  const count = options.maxResults ?? 5
-  if (!query.trim() || [...query.trim()].length > 500) throw new ContextQueryError()
-  const maxResults = Number.isFinite(count) ? Math.min(Math.max(Math.trunc(count), 1), 100) : 5
+  const trimmedQuery = query.trim()
+  if (!trimmedQuery || [...trimmedQuery].length > 500) throw new ContextQueryError()
+  const maxResults = clampMaxResults(options.maxResults, 100)
   const data = await requestContext(
     config,
     'search',
     {
-      query: query.trim(),
+      query: trimmedQuery,
       numResults: maxResults,
       highlightsOptions: { enabled: true, maxCharacters: 1000 },
       ...buildContextFilters(options).context,
@@ -176,24 +169,23 @@ export async function searchWithContext(
     throw new Error('Context.dev returned incomplete or invalid search results')
   return data.results
     .flatMap<WebSearchResult>((value) => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+      if (!isRecord(value)) return []
       const row = value as {
         url?: unknown
         title?: unknown
         highlights?: { code?: unknown; highlights?: unknown } | null
         description?: unknown
       }
-      const url = typeof row.url === 'string' ? row.url.trim() : ''
-      if (!isReadableUrl(url)) return []
+      const url = trimmedString(row.url)
+      if (!url || !isReadableUrl(url)) return []
       const passages = row.highlights?.code === 'SUCCESS' ? row.highlights.highlights : undefined
       const highlights =
         Array.isArray(passages) && passages.every((text) => typeof text === 'string')
           ? passages.join('\n').trim()
           : ''
-      const content =
-        highlights || (typeof row.description === 'string' ? row.description.trim() : '')
+      const content = highlights || trimmedString(row.description) || ''
       if (!content) return []
-      const title = typeof row.title === 'string' ? row.title.trim() : ''
+      const title = trimmedString(row.title)
       return [
         {
           url,
@@ -231,7 +223,7 @@ export function createContextReadSource(config: WebSearchConfig): ReadSourceFunc
     if (data.url !== undefined && data.url !== null && typeof data.url !== 'string') {
       return undefined
     }
-    const rawFinalUrl = typeof data.url === 'string' ? data.url.trim() : ''
+    const rawFinalUrl = trimmedString(data.url)
     if (rawFinalUrl && !isReadableUrl(rawFinalUrl)) return undefined
     return { url, finalUrl: rawFinalUrl || url, content: markdown.data, sourceType: 'page' }
   }

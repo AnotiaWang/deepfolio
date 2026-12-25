@@ -15,6 +15,26 @@ function config(apiKey?: string, provider = 'youcom') {
   } as RuntimeConfig
 }
 
+async function withIsolatedKeyPool(
+  provider: string,
+  rawKeys: string,
+  run: () => Promise<void>,
+) {
+  const previousCwd = process.cwd()
+  const cacheRoot = mkdtempSync(path.join(tmpdir(), `${provider}-keypool-test-`))
+  process.chdir(cacheRoot)
+  try {
+    await run()
+  } finally {
+    try {
+      await getApiKeyPool(provider, rawKeys).flush()
+    } finally {
+      process.chdir(previousCwd)
+      rmSync(cacheRoot, { recursive: true, force: true })
+    }
+  }
+}
+
 it('uses keyless You.com search without creating a key pool when no key is configured', async () => {
   const previous = globalThis.fetch
   const requests: URL[] = []
@@ -41,20 +61,17 @@ it('uses keyless You.com search without creating a key pool when no key is confi
   }
 })
 
-it('rotates configured You.com keys and does not silently switch to keyless when all are disabled', async () => {
-  const previous = globalThis.fetch
-  const previousCwd = process.cwd()
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'youcom-keypool-test-'))
+it('rotates configured You.com keys and does not silently switch to keyless when all are disabled', async (t) => {
+  const rawKeys = 'test-key-one, test-key-two'
   const keys: (string | null)[] = []
   let fail = false
-  globalThis.fetch = async (input, init) => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
     assert.equal(new URL(String(input)).hostname, 'ydc-index.io')
     keys.push(new Headers(init?.headers).get('X-API-Key'))
     return fail ? new Response('', { status: 401 }) : Response.json({ results: { web: [] } })
-  }
-  process.chdir(cacheRoot)
-  try {
-    const search = createServerWebSearch(config('test-key-one, test-key-two'))
+  })
+  await withIsolatedKeyPool('youcom', rawKeys, async () => {
+    const search = createServerWebSearch(config(rawKeys))
     await search('Nuxt', {})
     await search('Nuxt', {})
     assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
@@ -65,29 +82,22 @@ it('rotates configured You.com keys and does not silently switch to keyless when
     const requestCount = keys.length
     await assert.rejects(() => search('Nuxt', {}), /No active You.com API keys available/)
     assert.equal(keys.length, requestCount)
-  } finally {
-    globalThis.fetch = previous
-    process.chdir(previousCwd)
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })
 
-it('rotates configured Serply keys and stops once every key is disabled', async () => {
-  const previous = globalThis.fetch
-  const previousCwd = process.cwd()
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'serply-keypool-test-'))
+it('rotates configured Serply keys and stops once every key is disabled', async (t) => {
+  const rawKeys = 'test-key-one, test-key-two'
   const keys: (string | null)[] = []
   let fail = false
-  globalThis.fetch = async (input, init) => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
     assert.equal(new URL(String(input)).hostname, 'api.serply.io')
     keys.push(new Headers(init?.headers).get('X-Api-Key'))
     return fail
       ? Response.json({ detail: 'Invalid API key' }, { status: 401 })
       : Response.json({ results: [] })
-  }
-  process.chdir(cacheRoot)
-  try {
-    const search = createServerWebSearch(config('test-key-one, test-key-two', 'serply'))
+  })
+  await withIsolatedKeyPool('serply', rawKeys, async () => {
+    const search = createServerWebSearch(config(rawKeys, 'serply'))
     await search('Nuxt', {})
     await search('Nuxt', {})
     assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
@@ -98,11 +108,7 @@ it('rotates configured Serply keys and stops once every key is disabled', async 
     const requestCount = keys.length
     await assert.rejects(() => search('Nuxt', {}), /No active Serply API keys available/)
     assert.equal(keys.length, requestCount)
-  } finally {
-    globalThis.fetch = previous
-    process.chdir(previousCwd)
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })
 
 it('uses keyless Keenable search and source reading without a key pool when no key is configured', async () => {
@@ -150,22 +156,19 @@ it('blocks non-public read targets before calling the provider and rejects non-p
   assert.equal(upstream.mock.callCount(), 1)
 })
 
-it('rotates configured Keenable keys and does not silently switch to keyless when all are disabled', async () => {
-  const previous = globalThis.fetch
-  const previousCwd = process.cwd()
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'keenable-keypool-test-'))
+it('rotates configured Keenable keys and does not silently switch to keyless when all are disabled', async (t) => {
+  const rawKeys = 'test-key-one, test-key-two'
   const keys: (string | null)[] = []
   let fail = false
-  globalThis.fetch = async (input, init) => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
     assert.equal(new URL(String(input)).href, 'https://api.keenable.ai/v1/search')
     keys.push(new Headers(init?.headers).get('X-API-Key'))
     return fail
       ? Response.json({ message: 'Malformed API key' }, { status: 401 })
       : Response.json({ results: [] })
-  }
-  process.chdir(cacheRoot)
-  try {
-    const search = createServerWebSearch(config('test-key-one, test-key-two', 'keenable'))
+  })
+  await withIsolatedKeyPool('keenable', rawKeys, async () => {
+    const search = createServerWebSearch(config(rawKeys, 'keenable'))
     await search('Nuxt', {})
     await search('Nuxt', {})
     assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
@@ -176,11 +179,7 @@ it('rotates configured Keenable keys and does not silently switch to keyless whe
     const requestCount = keys.length
     await assert.rejects(() => search('Nuxt', {}), /No active Keenable API keys available/)
     assert.equal(keys.length, requestCount)
-  } finally {
-    globalThis.fetch = previous
-    process.chdir(previousCwd)
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })
 
 it('requires a configured Exa key for search and source reading', async (t) => {
@@ -195,8 +194,6 @@ it('requires a configured Exa key for search and source reading', async (t) => {
 })
 
 it('shares Exa key rotation across both endpoints and cools keys only for HTTP 401, 402 and 403', async (t) => {
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'exa-keypool-test-'))
-  const previousCwd = process.cwd()
   const rawKeys = 'test-key-one, test-key-two'
   const url = 'https://8.8.8.8/'
   const requests: { path: string; key: string | null }[] = []
@@ -216,8 +213,7 @@ it('shares Exa key rotation across both endpoints and cools keys only for HTTP 4
     return Response.json({ results: [{ url: finalUrl, text: 'Page' }] })
   })
 
-  process.chdir(cacheRoot)
-  try {
+  await withIsolatedKeyPool('exa', rawKeys, async () => {
     const search = createServerWebSearch({
       ...config(rawKeys, 'exa'),
       webSearchApiBase: 'https://ignored.example',
@@ -269,16 +265,10 @@ it('shares Exa key rotation across both endpoints and cools keys only for HTTP 4
     await assert.rejects(runSearch, /No active Exa API keys available/)
     await assert.rejects(runRead, /No active Exa API keys available/)
     assert.equal(upstream.mock.callCount(), afterCooldown)
-  } finally {
-    process.chdir(previousCwd)
-    await getApiKeyPool('exa', rawKeys).flush()
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })
 
 it('shares TinyFish key rotation across search and page reading and cools keys only on 401 and 402', async (t) => {
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'tinyfish-keypool-test-'))
-  const previousCwd = process.cwd()
   const rawKeys = 'tf-key-one, tf-key-two'
   const url = 'https://8.8.8.8/'
   const requests: { host: string; key: string | null }[] = []
@@ -293,8 +283,7 @@ it('shares TinyFish key rotation across search and page reading and cools keys o
     return Response.json({ results: [{ url, final_url: finalUrl, text: 'Page' }], errors: [] })
   })
 
-  process.chdir(cacheRoot)
-  try {
+  await withIsolatedKeyPool('tinyfish', rawKeys, async () => {
     const search = createServerWebSearch(config(rawKeys, 'tinyfish'))
     assert.equal((await search('query', {}))[0]?.content, 'Hit')
     assert.equal((await search.readSource!(url, {}))?.content, 'Page')
@@ -327,16 +316,10 @@ it('shares TinyFish key rotation across search and page reading and cools keys o
     await assert.rejects(search('query', {}), /No active TinyFish API keys available/)
     await assert.rejects(search.readSource!(url, {}), /No active TinyFish API keys available/)
     assert.equal(upstream.mock.callCount(), afterCooldown)
-  } finally {
-    process.chdir(previousCwd)
-    await getApiKeyPool('tinyfish', rawKeys).flush()
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })
 
 it('rotates configured upAPI keys, ignores non-key errors, and cools down only auth/billing/quota failures', async (t) => {
-  const previousCwd = process.cwd()
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'upapi-keypool-test-'))
   const rawKeys = 'test-key-one, test-key-two'
   const keys: (string | null)[] = []
   let reply = () => Response.json({ results: [] })
@@ -345,8 +328,7 @@ it('rotates configured upAPI keys, ignores non-key errors, and cools down only a
     keys.push(new Headers(init?.headers).get('X-Api-Key'))
     return reply()
   })
-  process.chdir(cacheRoot)
-  try {
+  await withIsolatedKeyPool('upapi', rawKeys, async () => {
     const search = createServerWebSearch(config(rawKeys, 'upapi'))
     await search('Nuxt', {})
     await search('Nuxt', {})
@@ -379,17 +361,11 @@ it('rotates configured upAPI keys, ignores non-key errors, and cools down only a
     const requestCount = fetchMock.mock.callCount()
     await assert.rejects(() => search('Nuxt', {}), /No active upAPI API keys available/)
     assert.equal(fetchMock.mock.callCount(), requestCount)
-  } finally {
-    process.chdir(previousCwd)
-    await getApiKeyPool('upapi', rawKeys).flush()
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })
 
-it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves redirects only when enabled', async () => {
-  const previous = globalThis.fetch
-  const previousCwd = process.cwd()
-  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'searchapi-keypool-test-'))
+it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves redirects only when enabled', async (t) => {
+  const rawKeys = 'test-key-one, test-key-two'
   const keys: (string | null)[] = []
   let response = () =>
     Response.json({
@@ -397,17 +373,16 @@ it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves r
         { link: 'https://www.google.com/goto?url=x', link_token: 't', snippet: 'Result' },
       ],
     })
-  globalThis.fetch = async (input, init) => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin + url.pathname, 'https://www.searchapi.io/api/v1/search')
     if (url.searchParams.get('engine') === 'google_resolve')
       return Response.json({ results: [{ id: '0', link: 'https://nuxt.com/docs' }] })
     keys.push(new Headers(init?.headers).get('Authorization'))
     return response()
-  }
-  process.chdir(cacheRoot)
-  try {
-    const search = createServerWebSearch(config('test-key-one, test-key-two', 'searchapi'))
+  })
+  await withIsolatedKeyPool('searchapi', rawKeys, async () => {
+    const search = createServerWebSearch(config(rawKeys, 'searchapi'))
     const [result] = await search('Nuxt', {})
     assert.equal(result?.url, 'https://www.google.com/goto?url=x')
     await search('Nuxt', {})
@@ -420,7 +395,7 @@ it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves r
       ['no', 'https://www.google.com/goto?url=x'],
     ] as const) {
       const configured = createServerWebSearch({
-        ...config('test-key-one, test-key-two', 'searchapi'),
+        ...config(rawKeys, 'searchapi'),
         searchApiResolveLinks: value,
       } as RuntimeConfig)
       assert.equal((await configured('Nuxt', {}))[0]?.url, link, `value ${value}`)
@@ -442,10 +417,5 @@ it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves r
     const requestCount = keys.length
     await assert.rejects(() => search('Nuxt', {}), /No active SearchApi API keys available/)
     assert.equal(keys.length, requestCount)
-  } finally {
-    globalThis.fetch = previous
-    process.chdir(previousCwd)
-    await getApiKeyPool('searchapi', 'test-key-one, test-key-two').flush()
-    rmSync(cacheRoot, { recursive: true, force: true })
-  }
+  })
 })

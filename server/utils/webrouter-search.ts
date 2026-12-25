@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { clampMaxResults } from '~~/lib/core/search-request'
 import { buildSearchFilters, type WebSearchFunction } from '~~/lib/core/web-search'
 import { searchConstraintsSchema, resolveSearchPlan } from '~~/shared/utils/search-plan'
 import { isReadableUrl } from '~~/shared/utils/source-url'
@@ -16,7 +17,6 @@ import { createStreamableMcpClient, readToolResult } from '~~/server/utils/mcp-s
  */
 export const WEBROUTER_DEFAULT_MCP_URL = 'http://127.0.0.1:8000/mcp'
 const label = 'WebRouter MCP'
-const defaultResults = 5
 const maxResultsLimit = 20
 const documentSchema = z.object({
   url: z.string(),
@@ -55,11 +55,6 @@ function invalidEndpointError() {
   )
 }
 
-function clampMaxResults(value: number | undefined) {
-  if (value === undefined || !Number.isFinite(value)) return defaultResults
-  return Math.min(Math.max(Math.trunc(value), 1), maxResultsLimit)
-}
-
 /** Each factory belongs to one research operation, including its recursive branches. */
 export function createWebRouterWebSearch(config: WebRouterSearchConfig = {}): WebSearchFunction {
   const endpoint = parseWebRouterMcpUrl(config.apiBase)
@@ -91,7 +86,7 @@ export function createWebRouterWebSearch(config: WebRouterSearchConfig = {}): We
       researchGoal: options.researchGoal ?? '',
     })
     options.onNotice?.(buildSearchFilters('webrouter', { ...options, ...plan }).limitations)
-    const maxResults = clampMaxResults(options.maxResults)
+    const maxResults = clampMaxResults(options.maxResults, maxResultsLimit)
     const data = payload(
       await call(
         'search',

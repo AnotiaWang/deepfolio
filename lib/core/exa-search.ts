@@ -1,5 +1,9 @@
 import type { ReadSourceFunction } from '~~/lib/core/read-source'
-import { createSearchRequestSignal } from '~~/lib/core/search-request'
+import {
+  clampMaxResults,
+  createSearchRequestSignal,
+  SearchProviderHttpError,
+} from '~~/lib/core/search-request'
 import type { WebSearchConfig, WebSearchOptions } from '~~/lib/core/web-search'
 import type { WebSearchResult } from '~~/shared/types/types'
 import { abortable, throwIfAborted } from '~~/shared/utils/abort'
@@ -7,7 +11,6 @@ import type { SearchLimitation } from '~~/shared/utils/search-plan'
 
 export const EXA_API_BASE = 'https://api.exa.ai'
 const MAX_RESULTS = 100
-const DEFAULT_RESULTS = 5
 const DAYS_BY_TIME_RANGE = { day: 1, week: 7, month: 30, year: 365 }
 const DAY_MS = 86_400_000
 
@@ -29,17 +32,12 @@ interface ExaResponse {
   statuses?: { status: string }[]
 }
 
-class ExaHttpError extends Error {
-  readonly status: number
-
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
-}
-
 export function isExaKeyError(error: unknown) {
-  return error instanceof ExaHttpError && [401, 402, 403].includes(error.status)
+  return (
+    error instanceof SearchProviderHttpError &&
+    error.provider === 'exa' &&
+    [401, 402, 403].includes(error.status)
+  )
 }
 
 export function buildExaFilters(options: WebSearchOptions): {
@@ -83,7 +81,8 @@ async function requestExa(
     const data = await abortable(response.json(), signal).catch(() => undefined)
     throwIfAborted(signal)
     const detail = typeof data?.error === 'string' && data.error.trim()
-    throw new ExaHttpError(
+    throw new SearchProviderHttpError(
+      'exa',
       `Exa ${endpoint} failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
       response.status,
     )
@@ -96,10 +95,7 @@ export async function searchWithExa(
   query: string,
   options: WebSearchOptions,
 ): Promise<WebSearchResult[]> {
-  const requested = options.maxResults ?? DEFAULT_RESULTS
-  const numResults = Number.isFinite(requested)
-    ? Math.min(Math.max(Math.trunc(requested), 1), MAX_RESULTS)
-    : DEFAULT_RESULTS
+  const numResults = clampMaxResults(options.maxResults, MAX_RESULTS)
   const { results } = await requestExa(
     config,
     'search',

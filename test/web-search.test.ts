@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import axios, { AxiosError } from 'axios'
-import { resolveWebSearchApiBase } from '../lib/core/web-search.ts'
+import { isContextKeyError } from '../lib/core/context-search.ts'
+import { isExaKeyError } from '../lib/core/exa-search.ts'
+import { isSearchApiKeyError } from '../lib/core/searchapi-search.ts'
+import { isTinyFishKeyError } from '../lib/core/tinyfish-search.ts'
+import {
+  clampMaxResults,
+  redactProviderText,
+  rethrowSanitizedSearchError,
+  SearchProviderHttpError,
+} from '../lib/core/search-request.ts'
+import { isUpapiKeyError, resolveWebSearchApiBase } from '../lib/core/web-search.ts'
 import { getSearchFailureReason } from '../shared/utils/search-failure.ts'
 
 describe('resolveWebSearchApiBase', () => {
@@ -2114,5 +2124,78 @@ describe('searchapi provider', () => {
     } finally {
       warnMock.mock.restore()
     }
+  })
+})
+
+describe('search-request helpers', () => {
+  const checkers = [
+    ['context', isContextKeyError],
+    ['searchapi', isSearchApiKeyError],
+    ['upapi', isUpapiKeyError],
+    ['tinyfish', isTinyFishKeyError],
+    ['exa', isExaKeyError],
+  ] as const
+
+  it('scopes SearchProviderHttpError to its provider, keeps Error.name, and rejects forged errors', () => {
+    for (const [provider, check] of checkers) {
+      const own = new SearchProviderHttpError(provider, 'Unauthorized', 401)
+      assert.equal(own.name, 'Error')
+      assert.equal(check(own), true, `${provider} accepts its own 401`)
+      const forged = Object.assign(new Error('x'), { provider, status: 401 })
+      assert.equal(check(forged), false, `${provider} rejects forged error`)
+      for (const [other] of checkers) {
+        if (other === provider) continue
+        assert.equal(
+          check(new SearchProviderHttpError(other, 'Unauthorized', 401)),
+          false,
+          `${provider} rejects ${other}`,
+        )
+      }
+    }
+  })
+
+  it('redacts exact keys before truncating, guards empty keys, and caps default maxResults', () => {
+    assert.equal(redactProviderText('  plain error  ', ''), 'plain error')
+    const secret = 'secret-token-xyz'
+    const redacted = redactProviderText(`  ${'a'.repeat(295)}${secret}tail  `, secret)
+    assert.equal(redacted.includes(secret), false)
+    assert.equal(redacted.length, 300)
+    assert.equal(clampMaxResults(undefined, 3), 3)
+    assert.equal(clampMaxResults(NaN, 3), 3)
+    assert.equal(clampMaxResults(0, 20), 1)
+  })
+
+  it('preserves caller signal.reason identity and strips cross-provider SearchProviderHttpError', () => {
+    const controller = new AbortController()
+    const reason = new DOMException('cancelled', 'AbortError')
+    controller.abort(reason)
+    assert.throws(
+      () =>
+        rethrowSanitizedSearchError(new Error('boom'), {
+          provider: 'upapi',
+          label: 'upAPI',
+          apiKey: 'secret',
+          signal: controller.signal,
+        }),
+      (error: unknown) => error === reason,
+    )
+
+    const foreign = new SearchProviderHttpError('exa', 'denied secret', 401)
+    assert.throws(
+      () =>
+        rethrowSanitizedSearchError(foreign, {
+          provider: 'upapi',
+          label: 'upAPI',
+          apiKey: 'secret',
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error)
+        assert.equal(error instanceof SearchProviderHttpError, false)
+        assert.equal('status' in error, false)
+        assert.equal(error.message, 'upAPI Error: denied [redacted]')
+        assert.equal(error.cause, undefined)
+        return true
+      },
+    )
   })
 })
