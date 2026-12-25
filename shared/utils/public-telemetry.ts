@@ -1,7 +1,7 @@
 const ROOT_RELATIVE_BASE = 'https://example.invalid'
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
 
-export interface UmamiScriptTag {
+export type UmamiScriptTag = {
   defer: true
   src: string
   'data-website-id': string
