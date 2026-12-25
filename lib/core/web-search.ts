@@ -29,6 +29,8 @@ import {
   type SearchLimitation,
 } from '~~/shared/utils/search-plan'
 import { abortable, isAbortError, throwIfAborted } from '~~/shared/utils/abort'
+import { getSearchFailureReason } from '~~/shared/utils/search-failure'
+import { isReadableUrl } from '~~/shared/utils/source-url'
 import type { ConfigWebSearchProvider } from '~~/shared/types/config'
 import type { WebSearchResult } from '~~/shared/types/types'
 
@@ -62,8 +64,8 @@ export type WebSearchConfig = {
   searchApiResolveLinks?: boolean
   /**
    * Custom fetch implementation (server-only). Used to route Google PSE /
-   * You.com / Context / Serply / SearchApi / Keenable / Exa / TinyFish requests through an outbound
-   * proxy. The Axios paths for Tavily and Firecrawl use `HTTP(S)_PROXY` instead. Never set
+   * You.com / Context / Serply / SearchApi / Keenable / Exa / TinyFish / upAPI requests through an
+   * outbound proxy. The Axios paths for Tavily and Firecrawl use `HTTP(S)_PROXY` instead. Never set
    * in the browser.
    */
   fetch?: typeof fetch
@@ -75,6 +77,37 @@ export const TAVILY_API_BASE = 'https://api.tavily.com'
 const YOUCOM_KEYLESS_SEARCH_URL = 'https://api.you.com/v1/agents/search'
 const YOUCOM_KEYED_SEARCH_URL = 'https://ydc-index.io/v1/search'
 const SERPLY_SEARCH_URL = 'https://api.serply.io/v1/search'
+export const UPAPI_SEARCH_URL = 'https://api.upapi.io/web-search.post'
+
+class UpapiHttpError extends Error {
+  readonly status: number
+  readonly errorCode?: string
+
+  constructor(message: string, status: number, errorCode?: string) {
+    super(message)
+    this.status = status
+    this.errorCode = errorCode
+  }
+}
+
+/**
+ * Only auth, billing, forbidden, and exhausted-quota errors should cool down an upAPI key.
+ * Bad input (400), burst throttles (429 RATE_LIMITED / missing code), and 5xx do not.
+ */
+export function isUpapiKeyError(error: unknown) {
+  if (!(error instanceof UpapiHttpError)) return false
+  if ([401, 402, 403].includes(error.status)) return true
+  return error.status === 429 && error.errorCode === 'QUOTA_EXCEEDED'
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function redactUpapiText(value: unknown, apiKey: string): string {
+  if (typeof value !== 'string') return ''
+  return value.trim().replaceAll(apiKey, '[redacted]').slice(0, 300)
+}
 
 /** Single item from the You.com search API `results.web` / `results.news` arrays. */
 interface YoucomSearchResult {
@@ -201,6 +234,24 @@ export function buildSearchFilters(provider: ConfigWebSearchProvider, options: W
       serply,
       // Explicit publication-date windows (cdr) are not applied reliably.
       limitations: hasDates ? ['time' as const] : [],
+    }
+  }
+  if (provider === 'upapi') {
+    // The operation takes a coarse `timeLimit` and a region, not a language or
+    // a publication-date window. Domains are handled by the adapter with a
+    // `site:` clause in the query.
+    const upapi: Record<string, string> = {}
+    if (time && !hasDates) upapi.timeLimit = { day: 'd', week: 'w', month: 'm', year: 'y' }[time]
+    return {
+      google: {},
+      firecrawl: {},
+      tavily: {},
+      upapi,
+      limitations: [
+        ...(options.intent === 'news' ? ['news' as const] : []),
+        ...(hasDates ? ['time' as const] : []),
+        ...(options.lang ? ['language' as const] : []),
+      ],
     }
   }
   if (provider === 'searchapi') {
@@ -583,6 +634,114 @@ async function searchWithSerply(
   }
 }
 
+async function searchWithUpapi(
+  config: WebSearchConfig,
+  query: string,
+  options: WebSearchOptions,
+): Promise<WebSearchResult[]> {
+  const apiKey = config.apiKey?.trim()
+  if (!apiKey) {
+    throw new Error('upAPI API key not set')
+  }
+  // fetch() echoes a rejected header value in its error, so never let it see one.
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+    throw new Error('upAPI API key has invalid characters')
+  }
+
+  // Ref: https://upapi.io/apis/search/web-search
+  const requested = options.maxResults ?? 5
+  const maxResults = Number.isFinite(requested)
+    ? Math.min(Math.max(Math.trunc(requested), 1), 20)
+    : 5
+  const domains = options.includeDomains ?? []
+  const siteClause = domains.map((d) => `site:${d}`).join(' OR ')
+  const q = siteClause ? `${query} ${domains.length > 1 ? `(${siteClause})` : siteClause}` : query
+  const body = {
+    query: q,
+    maxResults,
+    ...buildSearchFilters('upapi', options).upapi,
+  }
+  const signal = createSearchRequestSignal(options.signal)
+
+  try {
+    const doFetch = config.fetch ?? fetch
+    const response = await abortable(
+      doFetch(UPAPI_SEARCH_URL, {
+        method: 'POST',
+        headers: {
+          'X-Api-Key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal,
+      }),
+      signal,
+    )
+
+    if (!response.ok) {
+      let parsed: unknown
+      try {
+        parsed = await abortable(response.json(), signal)
+      } catch (error) {
+        throwIfAborted(signal)
+        if (!(error instanceof SyntaxError)) throw error
+        parsed = undefined
+      }
+      const errObj = isPlainRecord(parsed) && isPlainRecord(parsed.error) ? parsed.error : undefined
+      const errorCode =
+        typeof errObj?.code === 'string' && errObj.code.trim() ? errObj.code.trim() : undefined
+      const detail = redactUpapiText(errObj?.message, apiKey)
+      throw new UpapiHttpError(detail || `HTTP ${response.status}`, response.status, errorCode)
+    }
+
+    const parsed: unknown = await abortable(response.json(), signal)
+    if (!isPlainRecord(parsed)) {
+      throw new Error('unexpected response shape')
+    }
+    if (parsed.success === false) {
+      const errObj = isPlainRecord(parsed.error) ? parsed.error : undefined
+      const detail = redactUpapiText(errObj?.message, apiKey)
+      throw new Error(detail || 'upAPI returned success: false')
+    }
+    if (!Array.isArray(parsed.results)) {
+      throw new Error('unexpected response shape')
+    }
+
+    return parsed.results
+      .flatMap((r): WebSearchResult[] => {
+        if (!isPlainRecord(r)) return []
+        const url = typeof r.url === 'string' ? r.url.trim() : ''
+        const content = typeof r.snippet === 'string' ? r.snippet.trim() : ''
+        if (!isReadableUrl(url) || !content) return []
+        const title = typeof r.title === 'string' ? r.title.trim() : ''
+        return [
+          {
+            content,
+            sourceType: 'search-result' as const,
+            url,
+            ...(title ? { title } : {}),
+          },
+        ]
+      })
+      .slice(0, maxResults)
+  } catch (error: unknown) {
+    throwIfAborted(signal)
+    if (isAbortError(error)) throw error
+    const rawMessage = error instanceof Error ? error.message : 'Unknown error'
+    const message = redactUpapiText(rawMessage, apiKey) || 'Unknown error'
+    if (error instanceof UpapiHttpError) {
+      throw new UpapiHttpError(`upAPI Error: ${message}`, error.status, error.errorCode)
+    }
+    const reason = getSearchFailureReason(error)
+    const failure = new Error(`upAPI Error: ${message}`)
+    if (reason === 'network') Object.assign(failure, { code: 'ERR_NETWORK' })
+    else if (reason === 'timeout') Object.assign(failure, { code: 'ETIMEDOUT' })
+    throw failure
+  }
+}
+
 /** Run a single web search with the given provider config. */
 export async function searchWeb(
   config: WebSearchConfig,
@@ -616,6 +775,8 @@ export async function searchWeb(
       return searchWithExa(config, query, options)
     case 'tinyfish':
       return searchWithTinyFish(config, query, options)
+    case 'upapi':
+      return searchWithUpapi(config, query, options)
     case 'tavily':
     default:
       return searchWithTavily(config, query, options)

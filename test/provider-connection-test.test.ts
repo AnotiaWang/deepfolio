@@ -110,6 +110,12 @@ describe('search connection test', () => {
       auth: ['x-api-key', 'key'],
     },
     {
+      config: { provider: 'upapi', apiKey: 'key' },
+      url: 'https://api.upapi.io/web-search.post',
+      auth: ['x-api-key', 'key'],
+      body: { maxResults: 1 },
+    },
+    {
       config: { provider: 'searchapi', apiKey: 'key' },
       url: 'https://www.searchapi.io/api/v1/search?engine=google&q=example.com',
       auth: ['authorization', 'Bearer key'],
@@ -160,6 +166,7 @@ describe('search connection test', () => {
       [{ provider: 'parallel' }, 'unsupported'],
       [{ provider: 'context', apiKey: 'key' }, 'unsupported'],
       [{ provider: 'exa', apiKey: 'key' }, 'unsupported'],
+      [{ provider: 'upapi' }, 'missingFields'],
       [{ provider: 'google-pse', apiKey: 'key', googlePseId: ' ' }, 'missingFields'],
       [{ provider: 'crw', apiBase: '//not-absolute.example' }, 'invalidBase'],
     ] as const) {

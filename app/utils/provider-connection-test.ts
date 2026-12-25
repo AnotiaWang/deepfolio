@@ -1,7 +1,7 @@
 import { KEENABLE_API_BASE } from '~~/lib/core/keenable-search'
 import { SEARCHAPI_SEARCH_URL } from '~~/lib/core/searchapi-search'
 import { TINYFISH_CLIENT_NAME, TINYFISH_SEARCH_ENDPOINT } from '~~/lib/core/tinyfish-search'
-import { resolveWebSearchApiBase, TAVILY_API_BASE } from '~~/lib/core/web-search'
+import { resolveWebSearchApiBase, TAVILY_API_BASE, UPAPI_SEARCH_URL } from '~~/lib/core/web-search'
 import type { ConfigAi, ConfigWebSearch } from '~~/shared/types/config'
 import { abortable, isTimeoutError, throwIfAborted } from '~~/shared/utils/abort'
 import { getApiBase, isAiApiKeyRequired } from '~~/shared/utils/ai-model'
@@ -158,6 +158,9 @@ export async function testSearchConnection(
         headers: { 'X-Api-Key': key, Accept: 'application/json' },
       })
     }
+    case 'upapi':
+      if (!key) return fail('missingFields')
+      return run(UPAPI_SEARCH_URL, post({ maxResults: 1 }, { 'X-Api-Key': key }))
     case 'searchapi': {
       if (!key) return fail('missingFields')
       const params = new URLSearchParams({ engine: 'google', q: TEST_QUERY })

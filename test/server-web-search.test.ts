@@ -334,6 +334,58 @@ it('shares TinyFish key rotation across search and page reading and cools keys o
   }
 })
 
+it('rotates configured upAPI keys, ignores non-key errors, and cools down only auth/billing/quota failures', async (t) => {
+  const previousCwd = process.cwd()
+  const cacheRoot = mkdtempSync(path.join(tmpdir(), 'upapi-keypool-test-'))
+  const rawKeys = 'test-key-one, test-key-two'
+  const keys: (string | null)[] = []
+  let reply = () => Response.json({ results: [] })
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (input, init) => {
+    assert.equal(new URL(String(input)).hostname, 'api.upapi.io')
+    keys.push(new Headers(init?.headers).get('X-Api-Key'))
+    return reply()
+  })
+  process.chdir(cacheRoot)
+  try {
+    const search = createServerWebSearch(config(rawKeys, 'upapi'))
+    await search('Nuxt', {})
+    await search('Nuxt', {})
+    assert.deepEqual(keys, ['test-key-one', 'test-key-two'])
+
+    for (const [status, body] of [
+      [400, { error: { code: 'INVALID_INPUT', message: 'Bad query' } }],
+      [429, { error: { code: 'RATE_LIMITED', message: 'Too fast' } }],
+      [429, { error: { message: 'Throttled' } }],
+      [503, { error: { message: 'Busy' } }],
+    ] as const) {
+      reply = () => Response.json(body, { status })
+      for (let index = 0; index < 12; index++) {
+        await assert.rejects(() => search('Nuxt', {}), /upAPI Error:/)
+      }
+    }
+
+    const keyFailures = [
+      [401, { error: { code: 'UNAUTHORIZED', message: 'Invalid API key' } }],
+      [402, { error: { code: 'PAYMENT_REQUIRED', message: 'Billing required' } }],
+      [403, { error: { code: 'FORBIDDEN', message: 'Forbidden' } }],
+      [429, { error: { code: 'QUOTA_EXCEEDED', message: 'Quota exceeded' } }],
+    ] as const
+    for (let index = 0; index < 10; index++) {
+      const [status, body] = keyFailures[index % keyFailures.length]!
+      reply = () => Response.json(body, { status })
+      await assert.rejects(() => search('Nuxt', {}), /upAPI Error:/)
+    }
+
+    const requestCount = fetchMock.mock.callCount()
+    await assert.rejects(() => search('Nuxt', {}), /No active upAPI API keys available/)
+    assert.equal(fetchMock.mock.callCount(), requestCount)
+  } finally {
+    process.chdir(previousCwd)
+    await getApiKeyPool('upapi', rawKeys).flush()
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
 it('rotates SearchApi keys, cools them only for HTTP 401 and 403, and resolves redirects only when enabled', async () => {
   const previous = globalThis.fetch
   const previousCwd = process.cwd()
