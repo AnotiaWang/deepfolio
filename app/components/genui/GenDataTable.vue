@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue'
+  import { parseTableNumber } from '~~/shared/utils/table-number'
   import CitationBadges from './CitationBadges.vue'
   import type { GenUIProps } from './context'
 
@@ -31,12 +32,7 @@
   }
 
   function toNumber(value: Cell): number | undefined {
-    if (typeof value === 'number') return value
-    if (typeof value !== 'string') return
-    const stripped = value.replace(/[\p{Sc},%\s]/gu, '').replace(/^−/, '-')
-    if (!/^[+-]?\d+(?:\.\d+)?$/.test(stripped)) return
-    const number = Number(stripped)
-    if (Number.isFinite(number)) return number
+    return parseTableNumber(value, locale.value) ?? undefined
   }
 
   const alignmentClass = { left: 'text-left', center: 'text-center', right: 'text-right' }

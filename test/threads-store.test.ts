@@ -187,6 +187,103 @@ it('ignores a request predating the current owner and releases the pending state
   assert.equal(b.getThread(created.id)?.status, 'interrupted')
 })
 
+it('accepts a matching runId across clock skew and rejects a stale runId', async (t) => {
+  const { Channel, messages } = browser(t)
+  const a = tab(t)
+  const b = tab(t)
+  const created = await a.createThread()
+  const running = { ...created, status: 'running' as const }
+  const terminal = { ...running, status: 'interrupted' as const }
+  const latestRunId = () =>
+    messages.findLast(
+      ({ type, runId }) => type === 'upsert' && typeof runId === 'string' && runId.length > 0,
+    )!.runId as string
+
+  const stopFirst = t.mock.fn()
+  assert.equal(await a.beginThreadRun(created.id, stopFirst), true)
+  a.publishThread(running)
+  await a.checkpointThread(running)
+  await b.init()
+
+  const request = b.requestThreadStop(created.id)
+  await setImmediate()
+  const firstStop = messages.find(({ type }) => type === 'request-stop')!
+  assert.equal(typeof firstStop.runId, 'string')
+  assert.equal(stopFirst.mock.callCount(), 1)
+  a.publishThread(terminal)
+  await a.checkpointThread(terminal)
+  a.endThreadRun(created.id)
+  assert.equal(await request, 'done')
+
+  // Run #2: reject stale runId from Run #1 and future skew > 5s; accept negative skew (-6s).
+  const remote = new Channel()
+  const stopSecond = t.mock.fn()
+  assert.equal(await a.beginThreadRun(created.id, stopSecond), true)
+  a.publishThread(running)
+  await a.checkpointThread(running)
+  await setImmediate()
+  const secondRunId = latestRunId()
+  assert.notEqual(secondRunId, firstStop.runId)
+
+  remote.postMessage({
+    type: 'request-stop',
+    threadId: created.id,
+    senderId: 'other-tab',
+    requestId: 'stale-run-stop',
+    requestedAt: performance.timeOrigin + performance.now(),
+    runId: firstStop.runId,
+  })
+  remote.postMessage({
+    type: 'request-stop',
+    threadId: created.id,
+    senderId: 'skewed-tab',
+    requestId: 'future-beyond-tolerance',
+    requestedAt: performance.timeOrigin + performance.now() + 10_000,
+    runId: secondRunId,
+  })
+  await setImmediate()
+  assert.equal(stopSecond.mock.callCount(), 0)
+
+  remote.postMessage({
+    type: 'request-stop',
+    threadId: created.id,
+    senderId: 'skewed-tab',
+    requestId: 'negative-skew-stop',
+    requestedAt: performance.timeOrigin + performance.now() - 6_000,
+    runId: secondRunId,
+  })
+  await setImmediate()
+  assert.equal(stopSecond.mock.callCount(), 1)
+  a.publishThread(terminal)
+  await a.checkpointThread(terminal)
+  a.endThreadRun(created.id)
+  await setImmediate()
+
+  // Run #3: accept bounded positive clock skew (+3s) with matching runId.
+  const stopThird = t.mock.fn()
+  assert.equal(await a.beginThreadRun(created.id, stopThird), true)
+  a.publishThread(running)
+  await a.checkpointThread(running)
+  await setImmediate()
+  const thirdRunId = latestRunId()
+  assert.notEqual(thirdRunId, secondRunId)
+
+  remote.postMessage({
+    type: 'request-stop',
+    threadId: created.id,
+    senderId: 'skewed-tab',
+    requestId: 'positive-skew-stop',
+    requestedAt: performance.timeOrigin + performance.now() + 3_000,
+    runId: thirdRunId,
+  })
+  await setImmediate()
+  assert.equal(stopThird.mock.callCount(), 1)
+  a.publishThread(terminal)
+  await a.checkpointThread(terminal)
+  a.endThreadRun(created.id)
+  remote.close()
+})
+
 it('leaves a still-locked thread running when cross-tab messaging is unavailable', async (t) => {
   browser(t, false)
   const a = tab(t)

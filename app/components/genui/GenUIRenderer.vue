@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import type { Spec } from '@json-render/core'
   import { JSONUIProvider, Renderer } from '@json-render/vue'
-  import { computed, provide } from 'vue'
+  import { computed, onErrorCaptured, provide, ref, watch } from 'vue'
   import type { ResearchLearning } from '~~/shared/types/research-session'
   import { GENUI_CONTEXT_KEY } from './context'
   import { genuiRegistry } from './registry'
@@ -37,11 +37,37 @@
     )
   })
   const EmptyFallback = () => null
+  const renderError = ref(false)
+
+  watch(
+    () => props.spec,
+    () => {
+      renderError.value = false
+    },
+  )
+
+  onErrorCaptured(() => {
+    renderError.value = true
+    return false
+  })
 </script>
 
 <template>
   <div
-    v-if="showPlaceholder"
+    v-if="renderError"
+    :data-genui-surface="surface"
+    role="alert"
+    class="ws-genui not-prose my-3 flex items-center gap-2.5 rounded-xl border border-[var(--ws-accent-error)]/25 bg-[var(--ws-accent-error-soft)] px-4 py-3 text-xs text-[var(--ws-ink-secondary)]"
+  >
+    <UIcon
+      name="i-lucide-triangle-alert"
+      class="size-4 shrink-0 text-[var(--ws-accent-error)]"
+      aria-hidden="true"
+    />
+    {{ $t('workspace.genui.renderError') }}
+  </div>
+  <div
+    v-else-if="showPlaceholder"
     :data-genui-surface="surface"
     role="status"
     class="ws-genui not-prose my-3 flex items-center gap-2.5 rounded-xl border border-[var(--ws-border)] bg-[var(--ws-genui-card)] px-4 py-3 text-xs text-[var(--ws-ink-secondary)]"

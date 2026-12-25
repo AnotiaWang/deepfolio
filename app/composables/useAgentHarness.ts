@@ -465,6 +465,14 @@ export function useAgentHarness(notifyWarning?: (message: string) => void): Agen
     }
     if (store.getThread(thread.id) !== stored) {
       store.endThreadRun(thread.id)
+      if (notifyWarning) {
+        const key = 'workspace.error.staleLaunch'
+        notifyWarning(
+          te?.(key)
+            ? t(key)
+            : 'This research changed while starting. Please try your action again.',
+        )
+      }
       return
     }
     const running = { controller, commands: 0, flushReport }

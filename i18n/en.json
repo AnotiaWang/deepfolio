@@ -299,6 +299,11 @@
   "error": {
     "requestBlockedByCORS": "The current API provider may not allow cross-origin requests. Please try a different service provider or contact the provider for support."
   },
+  "appError": {
+    "title": "Something went wrong",
+    "description": "An unexpected error occurred while displaying this page. You can return home to continue.",
+    "backHome": "Back to home"
+  },
   "autoUpdate": {
     "newVersionTitle": "New version available: {0}",
     "newVersionDescription": "Note: If you are using a self-hosted version, please re-deploy to get new features and bug fixes.",
@@ -453,7 +458,8 @@
       "chartTotal": "Total",
       "chartNoData": "No data",
       "inspectCitation": "Inspect evidence [{index}]",
-      "openSourceLink": "Open external link"
+      "openSourceLink": "Open external link",
+      "renderError": "This visual block could not be displayed."
     },
     "topbar": {
       "toggleSidebar": "Toggle history sidebar",
@@ -687,7 +693,8 @@
       "askPrefill": "Regarding the source \"{title}\" ({url}): "
     },
     "error": {
-      "retryStep": "Retry last step"
+      "retryStep": "Retry last step",
+      "staleLaunch": "This research changed while starting. Please try again."
     },
     "status": {
       "idle": "Idle",

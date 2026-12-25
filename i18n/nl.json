@@ -299,6 +299,11 @@
   "error": {
     "requestBlockedByCORS": "De huidige API-provider staat mogelijk geen cross-origin-verzoeken toe. Probeer een andere API-provider of neem contact op met de provider voor ondersteuning.."
   },
+  "appError": {
+    "title": "Er is iets misgegaan",
+    "description": "Er is een onverwachte fout opgetreden bij het weergeven van deze pagina. Keer terug naar de startpagina om door te gaan.",
+    "backHome": "Terug naar home"
+  },
   "autoUpdate": {
     "newVersionTitle": "Nieuwe versie beschikbaar: {0}",
     "newVersionDescription": "Let op: Als u een zelfgehoste versie gebruikt, implementeer deze dan opnieuw om nieuwe functies en bugfixes te krijgen.",
@@ -453,7 +458,8 @@
       "chartTotal": "Totaal",
       "chartNoData": "Geen gegevens",
       "inspectCitation": "Bewijs [{index}] bekijken",
-      "openSourceLink": "Externe link openen"
+      "openSourceLink": "Externe link openen",
+      "renderError": "Dit visuele blok kan niet worden weergegeven."
     },
     "topbar": {
       "toggleSidebar": "Geschiedeniszijbalk wisselen",
@@ -687,7 +693,8 @@
       "askPrefill": "Over de bron \"{title}\" ({url}): "
     },
     "error": {
-      "retryStep": "Vorige stap opnieuw proberen"
+      "retryStep": "Vorige stap opnieuw proberen",
+      "staleLaunch": "Dit onderzoek is gewijzigd tijdens het starten. Probeer het opnieuw."
     },
     "status": {
       "idle": "Inactief",

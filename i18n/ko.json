@@ -299,6 +299,11 @@
   "error": {
     "requestBlockedByCORS": "현재 API 제공자가 교차 출처(cross-origin) 요청을 허용하지 않을 수 있습니다. 다른 서비스 제공자를 이용하거나 제공자에게 문의해 지원을 요청하세요."
   },
+  "appError": {
+    "title": "문제가 발생했습니다",
+    "description": "페이지를 표시하는 동안 예기치 않은 오류가 발생했습니다. 홈으로 돌아가 계속할 수 있습니다.",
+    "backHome": "홈으로 돌아가기"
+  },
   "autoUpdate": {
     "newVersionTitle": "새 버전이 있습니다: {0}",
     "newVersionDescription": "참고: 자체 호스팅 버전을 사용 중이라면, 새 기능과 버그 수정을 받으려면 다시 배포해야 합니다.",
@@ -453,7 +458,8 @@
       "chartTotal": "합계",
       "chartNoData": "데이터 없음",
       "inspectCitation": "근거 [{index}] 보기",
-      "openSourceLink": "외부 링크 열기"
+      "openSourceLink": "외부 링크 열기",
+      "renderError": "이 시각화 블록을 표시할 수 없습니다."
     },
     "topbar": {
       "toggleSidebar": "기록 사이드바 전환",
@@ -687,7 +693,8 @@
       "askPrefill": "출처 \"{title}\" ({url})에 관하여: "
     },
     "error": {
-      "retryStep": "이전 단계 재시도"
+      "retryStep": "이전 단계 재시도",
+      "staleLaunch": "시작하는 동안 연구 상태가 변경되었습니다. 다시 시도해 주세요."
     },
     "status": {
       "idle": "대기",

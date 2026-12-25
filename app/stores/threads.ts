@@ -22,9 +22,11 @@ import {
 } from '~/utils/thread-storage'
 
 const ACTIVE_THREAD_KEY = 'v2_active_thread_id'
+const ACTIVE_RUN_KEY_PREFIX = 'v2_active_run:'
 const CHANNEL_NAME = 'deep-research-threads'
 const STOP_REQUEST_TIMEOUT = 4000
 const STOP_RECHECK_TIMEOUT = 1000
+const CROSS_TAB_CLOCK_SKEW_MS = 5_000
 
 export interface ThreadSummary {
   id: string
@@ -52,8 +54,9 @@ export function createThreadSearchIndex(
 }
 
 type ThreadNotification = { threadId: string; senderId: string } & (
-  | { type: 'upsert' | 'delete' }
-  | { type: 'request-stop'; requestId: string; requestedAt: number }
+  | { type: 'upsert'; runId?: string }
+  | { type: 'delete' }
+  | { type: 'request-stop'; requestId: string; requestedAt: number; runId?: string }
   | { type: 'stop-ack'; requestId: string; recipientId: string }
 )
 type StopResult = 'done' | 'unavailable' | 'timeout'
@@ -64,6 +67,7 @@ type PendingStop = {
   phase: 'sent' | 'acknowledged' | 'checking'
 }
 type ThreadOwner = {
+  runId: string
   stop: () => void
   release: () => void
   startedAt: number
@@ -117,6 +121,7 @@ export const useThreadsStore = defineStore('threads', () => {
     }),
   )
   const owners = shallowReactive(new Map<string, ThreadOwner>())
+  const remoteRunIds = new Map<string, string>()
   const pendingStops = shallowReactive(new Map<string, PendingStop>())
   const removed = new Set<string>()
   const notificationReads = new Map<string, symbol>()
@@ -125,10 +130,21 @@ export const useThreadsStore = defineStore('threads', () => {
   let coordinator: ThreadWriteCoordinator
   let initialization: Promise<void> | undefined
   let activeIdWrite = Promise.resolve()
+  let activeRunWrite = Promise.resolve()
   let evictionTail = Promise.resolve()
   let channel: BroadcastChannel | undefined
   let disposed = false
   const senderId = createRuntimeId()
+
+  function activeRunKey(threadId: string) {
+    return `${ACTIVE_RUN_KEY_PREFIX}${threadId}`
+  }
+
+  function saveActiveRunId(threadId: string, runId: string) {
+    const write = activeRunWrite.then(() => storage.setMeta(activeRunKey(threadId), runId))
+    activeRunWrite = write.catch(reportPersistenceError)
+    return activeRunWrite
+  }
 
   function reportPersistenceError(error: unknown) {
     persistenceError.value =
@@ -145,10 +161,18 @@ export const useThreadsStore = defineStore('threads', () => {
       index === -1
         ? [...records.value, thread]
         : records.value.map((record, position) => (position === index ? thread : record))
-    if (thread.status !== 'running') finishStop(thread.id, 'done')
+    if (thread.status !== 'running') {
+      remoteRunIds.delete(thread.id)
+      finishStop(thread.id, 'done')
+    }
   }
 
   function broadcast(type: 'upsert' | 'delete', threadId: string) {
+    if (type === 'upsert') {
+      const runId = getThread(threadId)?.status === 'running' ? owners.get(threadId)?.runId : ''
+      channel?.postMessage({ type, threadId, senderId, runId } satisfies ThreadNotification)
+      return
+    }
     channel?.postMessage({ type, threadId, senderId } satisfies ThreadNotification)
   }
 
@@ -161,6 +185,7 @@ export const useThreadsStore = defineStore('threads', () => {
 
   function removeRecord(threadId: string) {
     records.value = records.value.filter(({ id }) => id !== threadId)
+    remoteRunIds.delete(threadId)
     finishStop(threadId, 'done')
     if (activeThreadId.value === threadId) void saveActiveId(threads.value[0]?.id)
   }
@@ -178,11 +203,17 @@ export const useThreadsStore = defineStore('threads', () => {
         getThread(threadId)?.status !== 'running' ||
         typeof notice.requestId !== 'string' ||
         !Number.isFinite(notice.requestedAt) ||
-        notice.requestedAt < owner.startedAt ||
-        notice.requestedAt > now ||
-        now - notice.requestedAt >= STOP_REQUEST_TIMEOUT
+        notice.requestedAt > now + CROSS_TAB_CLOCK_SKEW_MS
       )
         return
+      if (typeof notice.runId === 'string') {
+        if (notice.runId !== owner.runId) return
+      } else if (
+        notice.requestedAt < owner.startedAt ||
+        now - notice.requestedAt >= STOP_REQUEST_TIMEOUT
+      ) {
+        return
+      }
       stopOwnedRun(owner)
       channel?.postMessage({
         type: 'stop-ack',
@@ -224,7 +255,14 @@ export const useThreadsStore = defineStore('threads', () => {
       )
         return
       if (!stored) removeRecord(threadId)
-      else upsert(stored)
+      else {
+        if (stored.status === 'running' && typeof notice.runId === 'string' && notice.runId) {
+          remoteRunIds.set(threadId, notice.runId)
+        } else if (notice.runId === '' || stored.status !== 'running') {
+          remoteRunIds.delete(threadId)
+        }
+        upsert(stored)
+      }
     } finally {
       if (notificationReads.get(threadId) === read) notificationReads.delete(threadId)
     }
@@ -286,12 +324,14 @@ export const useThreadsStore = defineStore('threads', () => {
       pendingStops.set(id, { requestId, resolve, timer, phase: 'sent' })
       try {
         if (channel) {
+          const runId = remoteRunIds.get(id)
           channel.postMessage({
             type: 'request-stop',
             threadId: id,
             senderId,
             requestId,
             requestedAt: crossTabTime(),
+            ...(runId ? { runId } : {}),
           } satisfies ThreadNotification)
           return
         }
@@ -376,7 +416,16 @@ export const useThreadsStore = defineStore('threads', () => {
       await Promise.all(
         loaded
           .filter(({ status }) => status === 'running')
-          .map(({ id }) => recoverRunningThread(id).catch(reportPersistenceError)),
+          .map(async ({ id }) => {
+            await recoverRunningThread(id).catch(reportPersistenceError)
+            if (getThread(id)?.status === 'running' && !owners.has(id)) {
+              const runId = await storage.getMeta<string>(activeRunKey(id)).catch((error) => {
+                reportPersistenceError(error)
+                return undefined
+              })
+              if (typeof runId === 'string' && runId) remoteRunIds.set(id, runId)
+            }
+          }),
       )
       const savedId = await storage.getMeta<string>(ACTIVE_THREAD_KEY).catch((error) => {
         reportPersistenceError(error)
@@ -428,8 +477,15 @@ export const useThreadsStore = defineStore('threads', () => {
             return
           }
         }
+        const runId = createRuntimeId()
+        await saveActiveRunId(threadId, runId)
+        if (disposed || removed.has(threadId) || getThread(threadId) !== thread) {
+          void saveActiveRunId(threadId, '')
+          return
+        }
         return new Promise<void>((release) => {
-          owners.set(threadId, { stop, release, startedAt: crossTabTime() })
+          remoteRunIds.delete(threadId)
+          owners.set(threadId, { runId, stop, release, startedAt: crossTabTime() })
           resolve(true)
         })
       }).then(
@@ -445,6 +501,7 @@ export const useThreadsStore = defineStore('threads', () => {
   function endThreadRun(threadId: string): void {
     const owner = owners.get(threadId)
     owners.delete(threadId)
+    if (owner) void saveActiveRunId(threadId, '')
     owner?.release()
   }
 

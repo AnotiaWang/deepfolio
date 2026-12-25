@@ -299,6 +299,11 @@
   "error": {
     "requestBlockedByCORS": "当前 API 服务可能不允许接口跨域，请换一个服务试试，或者向服务方反馈。"
   },
+  "appError": {
+    "title": "页面遇到了一些问题",
+    "description": "展示当前页面时发生了意外错误，你可以返回首页继续使用。",
+    "backHome": "返回首页"
+  },
   "autoUpdate": {
     "newVersionTitle": "发现新版本：{0}",
     "newVersionDescription": "注：如果您使用的是自部署页面，请使用最新代码重新部署，即可获得最新功能和 bug 修复。",
@@ -453,7 +458,8 @@
       "chartTotal": "合计",
       "chartNoData": "暂无数值",
       "inspectCitation": "查看证据 [{index}]",
-      "openSourceLink": "打开外部链接"
+      "openSourceLink": "打开外部链接",
+      "renderError": "此可视化模块暂时无法显示。"
     },
     "topbar": {
       "toggleSidebar": "切换历史侧栏",
@@ -687,7 +693,8 @@
       "askPrefill": "关于来源「{title}」（{url}）："
     },
     "error": {
-      "retryStep": "重试上一步"
+      "retryStep": "重试上一步",
+      "staleLaunch": "启动过程中研究状态已变化，请重试。"
     },
     "status": {
       "idle": "空闲",

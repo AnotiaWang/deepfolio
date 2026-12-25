@@ -29,6 +29,8 @@
   }>()
   const store = useThreadsStore()
   const config = useConfigStore()
+  const { t } = useI18n()
+  const toast = useToast()
   const {
     activeThread: thread,
     isRunning,
@@ -213,6 +215,22 @@
     composer.value?.focus()
   }
 
+  function showActionError(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error)
+    toast.add({
+      description: toClientErrorMessage(message || t('workspace.status.error')),
+      color: 'error',
+    })
+  }
+
+  async function runUserAction(action: () => Promise<unknown>) {
+    try {
+      await action()
+    } catch (error) {
+      showActionError(error)
+    }
+  }
+
   async function send(text: string) {
     if (pendingSend || remoteRunning.value) return
     const attempt = Symbol()
@@ -227,6 +245,8 @@
           void nextTick(scrollToBottom)
         },
       })
+    } catch (error) {
+      showActionError(error)
     } finally {
       if (pendingSend === attempt) pendingSend = undefined
     }
@@ -235,9 +255,13 @@
   async function updateSettings(settings: ThreadSettings) {
     if (isRunning.value || pendingSettings) return
     const id = store.activeThreadId
-    pendingSettings = id ? store.updateThreadSettings(id, settings) : store.createThread(settings)
+    const request = id ? store.updateThreadSettings(id, settings) : store.createThread(settings)
+    const handled = request.catch((error) => {
+      showActionError(error)
+    })
+    pendingSettings = handled
     try {
-      await pendingSettings
+      await handled
     } finally {
       pendingSettings = undefined
     }
@@ -262,7 +286,7 @@
         variant="soft"
         class="shrink-0"
         :loading="stopPending"
-        @click="stop"
+        @click="runUserAction(stop)"
       >
         {{ $t(stopPending ? 'workspace.remoteRun.stopPending' : 'workspace.composer.stop') }}
       </UButton>
@@ -276,7 +300,12 @@
         {{ $t('workspace.checkpoint.banner', { count: budgetUsage.verifiedLearnings }) }}
       </span>
       <div class="flex shrink-0 items-center gap-1">
-        <UButton size="xs" color="neutral" variant="soft" @click="resumeFromCheckpoint">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="soft"
+          @click="runUserAction(resumeFromCheckpoint)"
+        >
           {{ $t('workspace.checkpoint.resume') }}
         </UButton>
         <UButton
@@ -369,7 +398,7 @@
                     :report="reportsByCallId.get(part.callId)"
                     :disabled="isRunning"
                     @locate-node="emit('locate-node', $event)"
-                    @retry-node="retryGraphNode"
+                    @retry-node="runUserAction(() => retryGraphNode($event))"
                     @open-report="emit('open-report', $event)"
                   />
                 </template>
@@ -384,7 +413,7 @@
                 :submitted-answers="clarificationReplies.get(group.requestId)?.answers"
                 :skipped="clarificationReplies.get(group.requestId)?.skipped"
                 :disabled="thread?.status !== 'awaiting_user'"
-                @submit="submitClarification"
+                @submit="runUserAction(() => submitClarification($event))"
               />
               <AssistantMarkdown
                 v-else
@@ -414,7 +443,7 @@
             size="xs"
             color="neutral"
             variant="soft"
-            @click="retryLastStep"
+            @click="runUserAction(retryLastStep)"
           >
             {{ $t('workspace.error.retryStep') }}
           </UButton>
@@ -448,11 +477,11 @@
       :stop-pending="stopPending"
       :show-resume="hasResumableCheckpoint && dismissedCheckpoint"
       @send="send"
-      @stop="stop"
-      @resume="resumeFromCheckpoint"
-      @interrupt-and-steer="interruptAndSteer"
-      @edit-queue-item="editQueuedSteering($event.id, $event.content)"
-      @remove-queue-item="removeQueuedSteering"
+      @stop="runUserAction(stop)"
+      @resume="runUserAction(resumeFromCheckpoint)"
+      @interrupt-and-steer="runUserAction(() => interruptAndSteer($event))"
+      @edit-queue-item="runUserAction(() => editQueuedSteering($event.id, $event.content))"
+      @remove-queue-item="runUserAction(() => removeQueuedSteering($event))"
       @update-settings="updateSettings"
     />
   </section>
