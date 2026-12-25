@@ -1,6 +1,6 @@
 const ROOT_RELATIVE_BASE = 'https://example.invalid'
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/
-const HTTP_SCHEME_PREFIX = /^https?:\/\//i
+const HTTP_SCHEME_PREFIX = /^https?:\/\/[^/\\]/i
 
 export type UmamiScriptTag = {
   defer: true
@@ -162,9 +162,9 @@ export function trackUmamiEvent(eventName: string, payload?: UmamiEventPayload):
   try {
     const track = umami.track as (name: string, data?: UmamiEventPayload) => unknown
     if (payload && Object.keys(payload).length > 0) {
-      track(eventName, payload)
+      track.call(umami, eventName, payload)
     } else {
-      track(eventName)
+      track.call(umami, eventName)
     }
   } catch {
     // Analytics must never interrupt user interactions.

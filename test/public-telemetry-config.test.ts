@@ -45,6 +45,10 @@ describe('resolveUmamiScriptTag', () => {
       '/\\evil.example.com/script.js',
       'https:example.com/script.js',
       'http:example.com/script.js',
+      'https:///:@example.com/script.js',
+      'https://///example.com/script.js',
+      'https:///\\:@example.com/script.js',
+      'https://\\example.com/script.js',
       'https://:@umami.example.com/script.js',
       'https://user@umami.example.com/script.js',
       'https://user:pass@umami.example.com/script.js',
@@ -145,6 +149,10 @@ describe('resolveUpdateCheckUrl', () => {
       '//evil.example.com/version.json',
       '/\\evil.example.com/version.json',
       'https:example.com/version.json',
+      'https:///:@example.com/version.json',
+      'https://///example.com/version.json',
+      'https:///\\:@example.com/version.json',
+      'https://\\example.com/version.json',
       'https://:@example.com/version.json',
       'https://user:pass@example.com/version.json',
       'version.json',
@@ -183,6 +191,10 @@ describe('resolveSiteUrl', () => {
       '//example.com',
       'example.com',
       'https:example.com',
+      'https:///:@example.com',
+      'https://///example.com',
+      'https:///\\:@example.com',
+      'https://\\example.com',
       'javascript:alert(1)',
       'https://user:pass@example.com',
       'https://:@example.com',
@@ -321,16 +333,17 @@ describe('trackUmamiEvent', () => {
     assert.doesNotThrow(() => trackUmamiEvent('research_start', { mode: 'client' }))
   })
 
-  it('forwards event name and optional payload to window.umami.track and swallows errors', () => {
+  it('forwards event name and optional payload to window.umami.track with umami as this and swallows errors', () => {
     const calls: unknown[][] = []
-    Object.defineProperty(globalThis, 'window', {
-      value: {
-        umami: {
-          track: (...args: unknown[]) => {
-            calls.push(args)
-          },
-        },
+    const umami = {
+      tag: 'ctx',
+      track(this: { tag?: string }, ...args: unknown[]) {
+        assert.equal(this, umami)
+        calls.push(args)
       },
+    }
+    Object.defineProperty(globalThis, 'window', {
+      value: { umami },
       configurable: true,
     })
 

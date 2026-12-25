@@ -2,8 +2,6 @@ import { version as projVersion } from './public/version.json'
 import { DEFAULT_AI_MODEL } from './shared/utils/ai-model-settings'
 import { resolveSiteUrl } from './shared/utils/public-telemetry'
 
-const prerenderRoutes = resolveSiteUrl(process.env.NUXT_PUBLIC_SITE_URL) ? ['/sitemap.xml'] : []
-
 function positiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number.parseInt(value ?? '', 10)
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
@@ -116,10 +114,19 @@ export default defineNuxtConfig({
 
   nitro: {
     compressPublicAssets: { brotli: true, gzip: true },
-    ...(prerenderRoutes.length ? { prerender: { routes: prerenderRoutes } } : {}),
     // Nitro 2.12 follows pnpm peer-dependency symlinks while printing the output tree.
     // Keep errors visible while skipping that non-essential post-build traversal.
     logLevel: 1,
+  },
+
+  hooks: {
+    'nitro:init'(nitro) {
+      if (nitro.options.static && resolveSiteUrl(process.env.NUXT_PUBLIC_SITE_URL)) {
+        nitro.hooks.hook('prerender:routes', (routes) => {
+          routes.add('/sitemap.xml')
+        })
+      }
+    },
   },
 
   typescript: {
