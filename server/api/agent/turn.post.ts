@@ -10,6 +10,7 @@ import {
   createLimitedAgentSSEStream,
   createServerAiConfig,
   createServerWebSearch,
+  recallServerClaudeMemContext,
 } from '~~/server/utils/server-runtime'
 import { sanitizeAgentStreamError } from '~~/server/utils/sse'
 import { resolveAgentIdleTimeoutMs } from '~~/shared/utils/abort'
@@ -76,9 +77,30 @@ export default defineEventHandler(async (event) => {
           ...(searchLanguage && { searchLanguage }),
         })
       writeMeta(resolveOrchestratorMode(aiConfig, request.mode))
+      const memoryNotes = await recallServerClaudeMemContext(
+        runtimeConfig,
+        request.blackboard.rootQuery,
+        { limit: 5, signal },
+      )
+      const turnRequest =
+        memoryNotes.length > 0
+          ? {
+              ...request,
+              blackboard: {
+                ...request.blackboard,
+                scopeConstraints: {
+                  ...request.blackboard.scopeConstraints,
+                  scopeNotes: [
+                    ...request.blackboard.scopeConstraints.scopeNotes,
+                    ...memoryNotes,
+                  ].slice(0, 100),
+                },
+              },
+            }
+          : request
       // The same transport used in Client Mode generates the system prompt and workspace context
       // from the validated structure. The server never accepts a system message or prompt string.
-      for await (const frame of runAgentTurnLocal({ ...request, signal }, aiConfig)) {
+      for await (const frame of runAgentTurnLocal({ ...turnRequest, signal }, aiConfig)) {
         if (frame.type === 'mode-fallback') {
           if (!write({ ...frame, reason: sanitizeAgentStreamError(frame.reason) })) break
           if (!writeMeta(frame.to)) break

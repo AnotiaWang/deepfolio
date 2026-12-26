@@ -69,6 +69,13 @@ export default defineNuxtConfig({
     proxyUrl: process.env.NUXT_PROXY_URL,
     // Hosts bypassing the proxy (default: localhost,127.0.0.1,::1)
     noProxy: process.env.NUXT_NO_PROXY,
+    // Opt-in Claude-Mem research memory bridge (disabled by default)
+    claudeMemEnabled: process.env.NUXT_CLAUDE_MEM_ENABLED === 'true',
+    claudeMemUrl: process.env.NUXT_CLAUDE_MEM_URL,
+    claudeMemProject: process.env.NUXT_CLAUDE_MEM_PROJECT,
+    claudeMemToken: process.env.NUXT_CLAUDE_MEM_TOKEN,
+    claudeMemAllowRemote: process.env.NUXT_CLAUDE_MEM_ALLOW_REMOTE === 'true',
+    claudeMemAllowSave: process.env.NUXT_CLAUDE_MEM_ALLOW_SAVE === 'true',
   },
 
   routeRules: {

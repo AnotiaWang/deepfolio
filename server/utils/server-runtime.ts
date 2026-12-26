@@ -1,4 +1,9 @@
 import { CONTEXT_API_BASE, isContextKeyError } from '~~/lib/core/context-search'
+import {
+  createClaudeMemClient,
+  getClaudeMemMcpPresets,
+  type ClaudeMemClient,
+} from '~~/lib/core/claude-mem'
 import type { RuntimeConfig } from 'nuxt/schema'
 import { EXA_API_BASE, isExaKeyError } from '~~/lib/core/exa-search'
 import { KEENABLE_API_BASE } from '~~/lib/core/keenable-search'
@@ -68,6 +73,89 @@ export function createLimitedAgentSSEStream<T>(
     activeAgentRequests--
     throw error
   }
+}
+
+export function createServerClaudeMemClient(runtimeConfig: RuntimeConfig): ClaudeMemClient {
+  const cfg = runtimeConfig as RuntimeConfig & {
+    claudeMemEnabled?: unknown
+    claudeMemUrl?: unknown
+    claudeMemProject?: unknown
+    claudeMemToken?: unknown
+    claudeMemAllowRemote?: unknown
+    claudeMemAllowSave?: unknown
+  }
+  const enabled =
+    cfg.claudeMemEnabled === true || String(cfg.claudeMemEnabled).trim().toLowerCase() === 'true'
+  const allowRemote =
+    cfg.claudeMemAllowRemote === true ||
+    String(cfg.claudeMemAllowRemote).trim().toLowerCase() === 'true'
+  const allowSave =
+    cfg.claudeMemAllowSave === true ||
+    String(cfg.claudeMemAllowSave).trim().toLowerCase() === 'true'
+  const project =
+    typeof cfg.claudeMemProject === 'string' && cfg.claudeMemProject.trim()
+      ? cfg.claudeMemProject.trim()
+      : 'deepfolio'
+
+  return createClaudeMemClient({
+    enabled,
+    baseUrl:
+      typeof cfg.claudeMemUrl === 'string' && cfg.claudeMemUrl.trim()
+        ? cfg.claudeMemUrl
+        : undefined,
+    token:
+      typeof cfg.claudeMemToken === 'string' && cfg.claudeMemToken.trim()
+        ? cfg.claudeMemToken
+        : undefined,
+    allowRemote,
+    allowSave,
+    project,
+  })
+}
+
+export function getServerClaudeMemMcpPresets() {
+  return getClaudeMemMcpPresets()
+}
+
+export async function recallServerClaudeMemContext(
+  runtimeConfig: RuntimeConfig,
+  query: string,
+  options: { limit?: number; signal?: AbortSignal } = {},
+): Promise<string[]> {
+  let client: ClaudeMemClient
+  try {
+    client = createServerClaudeMemClient(runtimeConfig)
+  } catch {
+    return []
+  }
+  if (!client.isEnabled()) return []
+  const trimmed = query.trim()
+  if (!trimmed) return []
+
+  const res = await client.semanticSearch(
+    {
+      query: trimmed,
+      limit: options.limit ?? 5,
+    },
+    options.signal,
+  )
+  if (!res.ok || !res.data) return []
+
+  return res.data.results
+    .flatMap((row) => {
+      const title = typeof row.title === 'string' ? row.title.trim() : ''
+      const content =
+        typeof row.text === 'string'
+          ? row.text.trim()
+          : typeof row.narrative === 'string'
+            ? row.narrative.trim()
+            : typeof row.content === 'string'
+              ? row.content.trim()
+              : ''
+      const note = [title, content].filter(Boolean).join(': ').trim()
+      return note ? [`[Claude-Mem] ${note.slice(0, 280)}`] : []
+    })
+    .slice(0, options.limit ?? 5)
 }
 
 export function createServerAiConfig(runtimeConfig: RuntimeConfig): ConfigAi {
