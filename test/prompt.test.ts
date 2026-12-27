@@ -18,6 +18,8 @@ describe('resolveResponseLanguage', () => {
     assert.equal(resolveResponseLanguage('中文'), '中文')
     assert.equal(resolveResponseLanguage('English'), 'English')
     assert.equal(resolveResponseLanguage('Korean'), '한국어')
+    assert.equal(resolveResponseLanguage('Chinese'), '中文')
+    assert.equal(resolveResponseLanguage('German'), 'German')
   })
 })
 

@@ -96,6 +96,16 @@ export const readSourcesInputSchema = z.object({
 })
 
 export const writeReportInputSchema = z.object({
+  /** Overrides the detected conversation language, which only knows a few languages and requests. */
+  language: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^[A-Za-z][A-Za-z ()-]*$/)
+    .optional()
+    .describe(
+      'English name of the report language, e.g. "German". Set it when the user asked for a language, or wrote in one, that differs from the workspace response language.',
+    ),
   title: z.string().trim().min(1).max(200).optional(),
   focusInstruction: z.string().trim().max(1000).optional(),
   sections: z.array(z.string().trim().min(1).max(120)).max(12).optional(),

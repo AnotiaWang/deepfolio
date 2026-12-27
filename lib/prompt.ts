@@ -5,6 +5,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
   nl: 'Nederlands',
   ko: '한국어',
   english: 'English',
+  chinese: '中文',
   japanese: '日本語',
   nederlands: 'Nederlands',
   korean: '한국어',

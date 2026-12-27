@@ -1562,6 +1562,40 @@ it('preserves discovered sources, exposes source previews, and allows retrying a
   assert.equal(requests[1]?.blackboard.executedTasks[0]?.status, 'error')
 })
 
+it('writes the report in the language the lead asks for, else in the detected one', async () => {
+  const languages: string[] = []
+  const { controller } = setup(
+    makeThread(),
+    [
+      [complete([search('search', 'lamp')])],
+      [complete([call('german', 'write_report', { language: 'German' })])],
+      [complete([call('detected', 'write_report', {})])],
+      [complete([], 'Done.')],
+    ],
+    async function* (req) {
+      if (req.toolName !== 'write_report') {
+        assert.ok(req.toolName === 'research_search')
+        yield workerOutcome(req)
+        return
+      }
+      languages.push(req.input.language)
+      yield {
+        type: 'report_complete',
+        outcome: {
+          kind: 'write_report',
+          title: 'Lamp',
+          markdown: '# Lamp\n\n[1]',
+          headings: ['Lamp'],
+          citationCount: 1,
+          citedIndices: [1],
+        },
+      }
+    },
+  )
+  await controller.sendMessage('Research the lamp and write the report in German.')
+  assert.deepEqual(languages, ['German', 'en'])
+})
+
 it('attaches structured timeout guidance when write_report times out', async () => {
   const initial = makeThread(2, 2)
   initial.blackboard.learnings.push({
