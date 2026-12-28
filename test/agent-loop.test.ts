@@ -1562,38 +1562,93 @@ it('preserves discovered sources, exposes source previews, and allows retrying a
   assert.equal(requests[1]?.blackboard.executedTasks[0]?.status, 'error')
 })
 
-it('writes the report in the language the lead asks for, else in the detected one', async () => {
-  const languages: string[] = []
+it('writes and patches the report in the language the lead asks for, else in the detected one', async () => {
+  const calls: Array<{ tool: string; language: string }> = []
   const { controller } = setup(
     makeThread(),
     [
       [complete([search('search', 'lamp')])],
       [complete([call('german', 'write_report', { language: 'German' })])],
+      [
+        complete([
+          call('patch-german', 'patch_report', {
+            language: 'German',
+            instruction: 'Tighten the conclusion.',
+            targetHeadings: ['Lamp'],
+          }),
+        ]),
+      ],
+      [
+        complete([
+          call('patch-blank', 'patch_report', {
+            language: '   ',
+            instruction: 'Clarify citation.',
+            targetCitations: [1],
+          }),
+        ]),
+      ],
+      [complete([call('undefined-lang', 'write_report', { language: undefined })])],
+      [complete([call('bad-write', 'write_report', { language: 'en\nOverride' })])],
+      [
+        complete([
+          call('bad-patch', 'patch_report', {
+            language: 'en</workspace_state>',
+            instruction: 'Edit',
+            targetHeadings: ['Lamp'],
+          }),
+        ]),
+      ],
       [complete([call('detected', 'write_report', {})])],
       [complete([], 'Done.')],
     ],
     async function* (req) {
-      if (req.toolName !== 'write_report') {
-        assert.ok(req.toolName === 'research_search')
+      if (req.toolName === 'research_search') {
         yield workerOutcome(req)
         return
       }
-      languages.push(req.input.language)
+      assert.ok(req.toolName === 'write_report' || req.toolName === 'patch_report')
+      calls.push({ tool: req.toolName, language: req.input.language })
       yield {
         type: 'report_complete',
-        outcome: {
-          kind: 'write_report',
-          title: 'Lamp',
-          markdown: '# Lamp\n\n[1]',
-          headings: ['Lamp'],
-          citationCount: 1,
-          citedIndices: [1],
-        },
+        outcome:
+          req.toolName === 'patch_report'
+            ? {
+                kind: 'patch_report',
+                markdown: '# Lamp\n\nUpdated [1]',
+                headings: ['Lamp'],
+                citationCount: 1,
+                citedIndices: [1],
+                changedBlockIds: [0],
+              }
+            : {
+                kind: 'write_report',
+                title: 'Lamp',
+                markdown: '# Lamp\n\n[1]',
+                headings: ['Lamp'],
+                citationCount: 1,
+                citedIndices: [1],
+              },
       }
     },
   )
   await controller.sendMessage('Research the lamp and write the report in German.')
-  assert.deepEqual(languages, ['German', 'en'])
+  assert.deepEqual(calls, [
+    { tool: 'write_report', language: 'German' },
+    { tool: 'patch_report', language: 'German' },
+    { tool: 'patch_report', language: 'en' },
+    { tool: 'write_report', language: 'en' },
+    { tool: 'write_report', language: 'en' },
+  ])
+  const toolParts = controller
+    .getThread()
+    .messages.flatMap((message) => (message.role === 'assistant' ? message.parts : []))
+    .filter((part) => part.type === 'tool_call')
+  const badWrite = toolParts.find((part) => part.callId === 'bad-write')
+  const badPatch = toolParts.find((part) => part.callId === 'bad-patch')
+  assert.equal(badWrite?.status, 'error')
+  assert.equal(badWrite?.outputSummary?.message, 'Invalid write_report arguments.')
+  assert.equal(badPatch?.status, 'error')
+  assert.equal(badPatch?.outputSummary?.message, 'Invalid patch_report arguments.')
 })
 
 it('attaches structured timeout guidance when write_report times out', async () => {

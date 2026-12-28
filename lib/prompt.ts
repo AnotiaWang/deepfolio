@@ -1,22 +1,27 @@
-const LANGUAGE_NAMES: Record<string, string> = {
-  en: 'English',
-  zh: '中文',
-  ja: '日本語',
-  nl: 'Nederlands',
-  ko: '한국어',
-  english: 'English',
-  chinese: '中文',
-  japanese: '日本語',
-  nederlands: 'Nederlands',
-  korean: '한국어',
-}
+const LANGUAGE_NAMES = new Map<string, string>([
+  ['en', 'English'],
+  ['zh', '中文'],
+  ['ja', '日本語'],
+  ['nl', 'Nederlands'],
+  ['ko', '한국어'],
+  ['english', 'English'],
+  ['chinese', '中文'],
+  ['japanese', '日本語'],
+  ['dutch', 'Nederlands'],
+  ['nederlands', 'Nederlands'],
+  ['korean', '한국어'],
+])
 
 const today = () => new Date().toISOString().slice(0, 10)
 
 /** Normalize locale codes (`zh`) or display names (`中文`) to a stable language name. */
 export function resolveResponseLanguage(languageOrLocale: string) {
   const key = languageOrLocale.trim()
-  return LANGUAGE_NAMES[key.toLowerCase().split(/[-_]/)[0]!] ?? key
+  const lower = key.toLowerCase()
+  const exact = LANGUAGE_NAMES.get(lower)
+  if (exact) return exact
+  const base = /^[a-z]{2,3}[-_]/.test(lower) ? lower.split(/[-_]/)[0]! : lower
+  return LANGUAGE_NAMES.get(base) ?? key
 }
 
 function requestedResponseLanguage(text: string): string | undefined {
@@ -81,7 +86,12 @@ export function resolveConversationLanguage(
 
 function isChinese(languageOrLocale: string) {
   const resolved = resolveResponseLanguage(languageOrLocale)
-  return resolved === '中文' || languageOrLocale.trim().toLowerCase() === 'zh'
+  return (
+    resolved === '中文' ||
+    /(?<![a-z])chinese(?![a-z])/i.test(resolved) ||
+    resolved.includes('中文') ||
+    languageOrLocale.trim().toLowerCase() === 'zh'
+  )
 }
 
 /**

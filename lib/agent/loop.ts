@@ -1148,36 +1148,52 @@ export function createAgentLoop(
     const current = activeReport()
     const base = { rootQuery: blackboard.rootQuery, learnings, language }
     const patch = part.toolName === 'patch_report'
-    const parsed = (patch ? patchReportInputSchema : writeReportInputSchema).safeParse(part.input)
-    if (!parsed.success || (patch && !current)) {
-      setToolResult(
-        part,
-        'error',
-        patch && !current
-          ? 'There is no active report to patch.'
-          : `Invalid ${part.toolName} arguments.`,
-      )
+    if (patch && !current) {
+      setToolResult(part, 'error', 'There is no active report to patch.')
       return
     }
-    const patchInput = patch ? patchReportInputSchema.parse(parsed.data) : undefined
-    const request: AgentToolRequest =
-      patchInput && current
-        ? {
-            toolName: 'patch_report',
-            input: {
-              ...base,
-              ...patchInput,
-              currentReport: current.markdown,
-              currentCitationCount: current.citationCount,
-              includeDocumentIntro: includesReportIntro(
-                current.markdown,
-                patchInput.instruction,
-                patchInput.targetHeadings,
-              ),
-            },
-            signal,
-          }
-        : { toolName: 'write_report', input: { ...base, ...parsed.data }, signal }
+    let patchInput: ReturnType<typeof patchReportInputSchema.parse> | undefined
+    let request: AgentToolRequest
+    if (patch && current) {
+      const parsed = patchReportInputSchema.safeParse(part.input)
+      if (!parsed.success) {
+        setToolResult(part, 'error', `Invalid ${part.toolName} arguments.`)
+        return
+      }
+      patchInput = parsed.data
+      request = {
+        toolName: 'patch_report',
+        input: {
+          ...base,
+          ...patchInput,
+          language: patchInput.language || language,
+          currentReport: current.markdown,
+          currentCitationCount: current.citationCount,
+          includeDocumentIntro: includesReportIntro(
+            current.markdown,
+            patchInput.instruction,
+            patchInput.targetHeadings,
+          ),
+        },
+        signal,
+      }
+    } else {
+      const parsed = writeReportInputSchema.safeParse(part.input)
+      if (!parsed.success) {
+        setToolResult(part, 'error', `Invalid ${part.toolName} arguments.`)
+        return
+      }
+      const writeInput = parsed.data
+      request = {
+        toolName: 'write_report',
+        input: {
+          ...base,
+          ...writeInput,
+          language: writeInput.language || language,
+        },
+        signal,
+      }
+    }
     part.status = 'running'
     part.startedAtMs = Date.now()
     part.progress = { stage: patch ? 'patching_report' : 'writing_report' }

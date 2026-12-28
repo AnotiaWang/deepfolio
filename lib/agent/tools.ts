@@ -2,6 +2,7 @@ import { jsonSchema, tool } from 'ai'
 import { z } from 'zod'
 import { GENUI_COMPONENT_NAMES, GENUI_LIMITS } from '~~/shared/genui/index'
 import type { AgentToolName } from '~~/shared/types/agent-thread'
+import { researchRequestLimits } from '~~/shared/utils/research-input'
 import { searchConstraintsSchema, searchPlanSchema } from '~~/shared/utils/search-plan'
 
 export function toolParameters<T extends z.ZodType>(schema: T) {
@@ -95,17 +96,22 @@ export const readSourcesInputSchema = z.object({
   parentNodeId,
 })
 
+/** Overrides the detected conversation language, which only knows a few languages and requests. */
+const reportLanguageSchema = z
+  .string()
+  .trim()
+  .max(researchRequestLimits.language)
+  .refine(
+    (value) => value === '' || /^\p{L}[\p{L}\p{M}\d _()-]*$/u.test(value),
+    'Invalid language name.',
+  )
+  .transform((value) => value || undefined)
+  .optional()
+
 export const writeReportInputSchema = z.object({
-  /** Overrides the detected conversation language, which only knows a few languages and requests. */
-  language: z
-    .string()
-    .trim()
-    .max(64)
-    .regex(/^[A-Za-z][A-Za-z ()-]*$/)
-    .optional()
-    .describe(
-      'English name of the report language, e.g. "German". Set it when the user asked for a language, or wrote in one, that differs from the workspace response language.',
-    ),
+  language: reportLanguageSchema.describe(
+    'English name of the report language, e.g. "German". Set it when the user asked for a language, or wrote in one, that differs from the workspace response language.',
+  ),
   title: z.string().trim().min(1).max(200).optional(),
   focusInstruction: z.string().trim().max(1000).optional(),
   sections: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
@@ -113,6 +119,9 @@ export const writeReportInputSchema = z.object({
 
 export const patchReportInputSchema = z
   .object({
+    language: reportLanguageSchema.describe(
+      'English name of the report language, e.g. "German". Set it when the active report or requested language differs from the workspace response language.',
+    ),
     instruction: z.string().trim().min(1).max(2000),
     targetCitations: z.array(z.number().int().positive()).max(10).optional(),
     targetHeadings: z.array(z.string().trim().min(1).max(200)).max(6).optional(),
