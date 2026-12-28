@@ -107,6 +107,30 @@ it('accepts structured Milestone 1 context and worker payloads without transport
   assert.equal(agentTurnRequestSchema.parse({ ...turn, mode: undefined }).mode, 'auto')
   for (const request of [search, read, write, patch])
     assert.deepEqual(agentToolRequestSchema.parse(request), request)
+  for (const customLanguage of [
+    'German',
+    '中文',
+    'Français',
+    'zh_CN',
+    'es-419',
+    'Chinese (Simplified)',
+    'Chinese-Traditional',
+  ]) {
+    assert.equal(
+      agentToolRequestSchema.parse({
+        ...write,
+        input: { ...write.input, language: customLanguage },
+      }).input.language,
+      customLanguage,
+    )
+    assert.equal(
+      agentToolRequestSchema.parse({
+        ...patch,
+        input: { ...patch.input, language: customLanguage },
+      }).input.language,
+      customLanguage,
+    )
+  }
 })
 
 it('accepts Exa as the Agent turn search provider', () => {
