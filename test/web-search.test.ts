@@ -2323,9 +2323,12 @@ describe('automatio provider', () => {
   const reply = (results: unknown) => Response.json({ success: true, data: { results } })
 
   it('maps the language and flags what the operation cannot filter', () => {
-    const filters = buildSearchFilters('automatio', { lang: 'zh', includeDomains: ['example.com'] })
-    assert.deepEqual(filters.automatio, { language: 'zh' })
+    const filters = buildSearchFilters('automatio', { lang: 'ko', includeDomains: ['example.com'] })
+    assert.deepEqual(filters.automatio, { language: 'ko' })
     assert.deepEqual(filters.limitations, [])
+    const chinese = buildSearchFilters('automatio', { lang: 'zh' })
+    assert.deepEqual(chinese.automatio, {})
+    assert.deepEqual(chinese.limitations, ['language'])
     for (const time of [{ timeRange: 'week' }, { startDate: '2024-01-01' }] as const) {
       const unsupported = buildSearchFilters('automatio', { intent: 'news', ...time })
       assert.deepEqual(unsupported.automatio, {})

@@ -17,11 +17,15 @@ import { isReadableUrl } from '~~/shared/utils/source-url'
 
 export const AUTOMATIO_SEARCH_URL = 'https://automatio.ai/api/v1/tools/web_search'
 
-/** The API takes a language, but no time range, date window or news intent. */
+/**
+ * The API takes a language, but no time range, date window or news intent.
+ * It refuses the code `zh`, so a Chinese search goes without a language.
+ */
 export function buildAutomatioFilters(options: WebSearchOptions) {
   const automatio: Record<string, string> = {}
-  if (options.lang) automatio.language = options.lang
   const limitations: SearchLimitation[] = []
+  if (options.lang === 'zh') limitations.push('language')
+  else if (options.lang) automatio.language = options.lang
   if (options.intent === 'news') limitations.push('news')
   if (options.timeRange || options.startDate || options.endDate) limitations.push('time')
   return { automatio, limitations }
