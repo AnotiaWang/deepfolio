@@ -1,3 +1,4 @@
+import { buildAutomatioFilters, searchWithAutomatio } from '~~/lib/core/automatio-search'
 import {
   buildContextFilters,
   createContextReadSource,
@@ -73,7 +74,7 @@ export type WebSearchConfig = {
   searchApiResolveLinks?: boolean
   /**
    * Custom fetch implementation (server-only). Used to route Google PSE /
-   * You.com / Context / Serply / SearchApi / Keenable / Exa / TinyFish / upAPI requests through an
+   * You.com / Context / Serply / SearchApi / Keenable / Exa / TinyFish / upAPI / Automatio requests through an
    * outbound proxy. The Axios paths for Tavily and Firecrawl use `HTTP(S)_PROXY` instead. Never set
    * in the browser.
    */
@@ -261,6 +262,10 @@ export function buildSearchFilters(provider: ConfigWebSearchProvider, options: W
         ...(options.lang ? ['language' as const] : []),
       ],
     }
+  }
+  if (provider === 'automatio') {
+    const { automatio, limitations } = buildAutomatioFilters(options)
+    return { google: {}, firecrawl: {}, tavily: {}, automatio, limitations }
   }
   if (provider === 'searchapi') {
     const { searchapi, limitations } = buildSearchApiFilters(options)
@@ -811,6 +816,8 @@ export async function searchWeb(
       return searchWithTinyFish(config, query, options)
     case 'upapi':
       return searchWithUpapi(config, query, options)
+    case 'automatio':
+      return searchWithAutomatio(config, query, options)
     case 'tavily':
     default:
       return searchWithTavily(config, query, options)

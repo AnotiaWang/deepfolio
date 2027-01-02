@@ -36,6 +36,7 @@ export const searchProviderSchema = z.enum([
   'webrouter',
   'tinyfish',
   'upapi',
+  'automatio',
 ] as const satisfies readonly ConfigWebSearchProvider[])
 
 export const SERVER_TOOL_NAMES = [

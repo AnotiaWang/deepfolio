@@ -173,6 +173,9 @@
         },
         "upapi": {
           "help": "Zoeken op het web via de upAPI web-search API. Vereist een API-sleutel; vraag er een aan op {0}."
+        },
+        "automatio": {
+          "help": "Zoeken op het web via de Automatio API. Vereist een API-sleutel; maak er een aan op {0}."
         }
       },
       "concurrencyLimitHelp": "Beperk de gelijktijdige zoektaken. Dit is handig om te voorkomen dat de zoekmachine overbelast raakt en verzoeken mislukken.",

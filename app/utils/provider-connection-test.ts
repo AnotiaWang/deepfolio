@@ -1,3 +1,4 @@
+import { AUTOMATIO_SEARCH_URL } from '~~/lib/core/automatio-search'
 import { KEENABLE_API_BASE } from '~~/lib/core/keenable-search'
 import { SEARCHAPI_SEARCH_URL } from '~~/lib/core/searchapi-search'
 import { TINYFISH_CLIENT_NAME, TINYFISH_SEARCH_ENDPOINT } from '~~/lib/core/tinyfish-search'
@@ -161,6 +162,13 @@ export async function testSearchConnection(
     case 'upapi':
       if (!key) return fail('missingFields')
       return run(UPAPI_SEARCH_URL, post({ maxResults: 1 }, { 'X-Api-Key': key }))
+    case 'automatio':
+      if (!key) return fail('missingFields')
+      return run(
+        AUTOMATIO_SEARCH_URL,
+        post({}, { Authorization: `Bearer ${key}` }),
+        (data) => !!asRecord(data.data),
+      )
     case 'searchapi': {
       if (!key) return fail('missingFields')
       const params = new URLSearchParams({ engine: 'google', q: TEST_QUERY })

@@ -173,6 +173,9 @@
         },
         "upapi": {
           "help": "Web search via the upAPI web-search operation. Requires an API key; get one at {0}."
+        },
+        "automatio": {
+          "help": "Web search through the Automatio API. Requires an API key; create one at {0}."
         }
       },
       "concurrencyLimitHelp": "Limit the concurrent search tasks. This is useful to avoid overloading the search provider and causing requests to fail.",

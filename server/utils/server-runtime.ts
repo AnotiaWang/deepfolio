@@ -154,6 +154,7 @@ const pooledProviders = {
   exa: 'Exa',
   tinyfish: 'TinyFish',
   upapi: 'upAPI',
+  automatio: 'Automatio',
 } as const
 
 const fixedReadEndpoints: Partial<Record<ConfigWebSearchProvider, string>> = {
@@ -169,7 +170,7 @@ const QUOTA_EXHAUSTED_RE =
   /(?:quota|credits?|usage[_\s]limit)[_\s-]+(?:exceeded|exhausted|depleted|reached)|(?:insufficient|exhausted|depleted)\s+(?:quota|credits?|balance|funds)|quota_exceeded/i
 
 function isLegacyProviderKeyError(
-  provider: 'tavily' | 'google-pse' | 'youcom' | 'serply' | 'keenable',
+  provider: 'tavily' | 'google-pse' | 'youcom' | 'serply' | 'keenable' | 'automatio',
   error: unknown,
 ) {
   if (!(error instanceof SearchProviderHttpError) || error.provider !== provider) return false
@@ -191,6 +192,7 @@ const providerKeyErrorCheckers: Record<keyof typeof pooledProviders, (error: unk
     exa: isExaKeyError,
     tinyfish: isTinyFishKeyError,
     upapi: isUpapiKeyError,
+    automatio: (error) => isLegacyProviderKeyError('automatio', error),
   }
 
 function createStandardWebSearch(config: WebSearchConfig): WebSearchFunction {

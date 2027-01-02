@@ -23,6 +23,7 @@ export type ConfigWebSearchProvider =
   | 'webrouter'
   | 'tinyfish'
   | 'upapi'
+  | 'automatio'
 
 export type AiReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 

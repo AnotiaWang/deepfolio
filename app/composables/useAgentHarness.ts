@@ -326,6 +326,7 @@ export function useAgentHarness(notifyWarning?: (message: string) => void): Agen
         'serply',
         'searchapi',
         'upapi',
+        'automatio',
         'exa',
         'tinyfish',
         'google-pse',

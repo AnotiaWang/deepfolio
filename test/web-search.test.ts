@@ -618,6 +618,7 @@ it(
       'keenable',
       'tinyfish',
       'upapi',
+      'automatio',
     ] as const) {
       for (const phase of ['headers', 'body', 'caller'] as const) {
         // Axios resolves only after the whole body, so its adapter represents both phases.
@@ -2314,6 +2315,127 @@ describe('searchapi provider', () => {
       }
     } finally {
       warnMock.mock.restore()
+    }
+  })
+})
+
+describe('automatio provider', () => {
+  const reply = (results: unknown) => Response.json({ success: true, data: { results } })
+
+  it('maps the language and flags what the operation cannot filter', () => {
+    const filters = buildSearchFilters('automatio', { lang: 'ko', includeDomains: ['example.com'] })
+    assert.deepEqual(filters.automatio, { language: 'ko' })
+    assert.deepEqual(filters.limitations, [])
+    const chinese = buildSearchFilters('automatio', { lang: 'zh' })
+    assert.deepEqual(chinese.automatio, {})
+    assert.deepEqual(chinese.limitations, ['language'])
+    for (const time of [{ timeRange: 'week' }, { startDate: '2024-01-01' }] as const) {
+      const unsupported = buildSearchFilters('automatio', { intent: 'news', ...time })
+      assert.deepEqual(unsupported.automatio, {})
+      assert.deepEqual(unsupported.limitations, ['news', 'time'])
+    }
+  })
+
+  it('posts the query with the bearer key, a site clause and the language, and caps the results', async () => {
+    let requestedUrl = ''
+    let requestedInit: RequestInit | undefined
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      requestedUrl = String(input)
+      requestedInit = init
+      return reply(
+        Array.from({ length: 6 }, (_, index) => ({
+          url: `https://example.com/${index}`,
+          title: `Result ${index}`,
+          description: `Description ${index}`,
+          content: '',
+          ...(index === 0 ? { date: 'Sep 5, 2026' } : {}),
+        })),
+      )
+    }
+    const results = await searchWeb(
+      { provider: 'automatio', apiKey: '  test-only  ', fetch },
+      'nuxt',
+      { lang: 'en', maxResults: 2, includeDomains: ['example.com', 'example.org'] },
+    )
+    assert.equal(requestedUrl, 'https://automatio.ai/api/v1/tools/web_search')
+    assert.equal(requestedInit?.method, 'POST')
+    assert.equal(requestedInit?.redirect, 'error')
+    assert.equal(new Headers(requestedInit?.headers).get('Authorization'), 'Bearer test-only')
+    assert.deepEqual(JSON.parse(String(requestedInit?.body)), {
+      query: 'nuxt (site:example.com OR site:example.org)',
+      language: 'en',
+    })
+    assert.deepEqual(results, [
+      {
+        content: 'Description 0',
+        sourceType: 'search-result',
+        url: 'https://example.com/0',
+        title: 'Result 0',
+        publishedAt: 'Sep 5, 2026',
+      },
+      {
+        content: 'Description 1',
+        sourceType: 'search-result',
+        url: 'https://example.com/1',
+        title: 'Result 1',
+      },
+    ])
+  })
+
+  it('needs a valid key, accepts no results, and drops entries a reader cannot open', async () => {
+    await assert.rejects(
+      () => searchWeb({ provider: 'automatio' }, 'query'),
+      /Automatio API key not set/,
+    )
+    await assert.rejects(
+      () => searchWeb({ provider: 'automatio', apiKey: 'bad\nkey' }, 'query'),
+      /Automatio API key has invalid characters/,
+    )
+    const answer = (results: unknown) =>
+      searchWeb({ provider: 'automatio', apiKey: 'k', fetch: async () => reply(results) }, 'query')
+    assert.deepEqual(await answer([]), [])
+    const kept = await answer([
+      null,
+      { url: 'javascript:alert(1)', description: 'x' },
+      { url: 'https://example.com/empty', description: '  ' },
+      { url: 'https://example.com/kept', description: 'kept' },
+    ])
+    assert.deepEqual(
+      kept.map((result) => result.url),
+      ['https://example.com/kept'],
+    )
+  })
+
+  it('reports the HTTP status, redacts the key and rejects answers it cannot read', async () => {
+    const secret = 'aut_test_secret_123456'
+    for (const [response, message, status] of [
+      [Response.json({ error: `refused ${secret}` }, { status: 401 }), 'refused [redacted]', 401],
+      [new Response('<html>busy</html>', { status: 503 }), 'HTTP 503', 503],
+    ] as const) {
+      await assert.rejects(
+        () =>
+          searchWeb(
+            { provider: 'automatio', apiKey: secret, fetch: async () => response },
+            'query',
+          ),
+        (error: unknown) => {
+          assert.ok(error instanceof SearchProviderHttpError)
+          assert.equal(error.message, `Automatio Error: ${message}`)
+          assert.equal(error.status, status)
+          assert.equal(error.cause, undefined)
+          return true
+        },
+      )
+    }
+    for (const bad of [
+      () => new Response('<html>error</html>', { status: 200 }),
+      () => Response.json(null),
+      () => Response.json({ success: true, data: { results: { bad: true } } }),
+    ]) {
+      await assert.rejects(
+        () => searchWeb({ provider: 'automatio', apiKey: 'k', fetch: async () => bad() }, 'query'),
+        /^Error: Automatio Error:/,
+      )
     }
   })
 })

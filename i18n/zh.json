@@ -173,6 +173,9 @@
         },
         "upapi": {
           "help": "通过 upAPI 网页搜索接口进行网页搜索。需要 API 密钥，可在 {0} 获取。"
+        },
+        "automatio": {
+          "help": "通过 Automatio API 进行网页搜索。需要 API 密钥，可在 {0} 获取。"
         }
       },
       "concurrencyLimit": "并发数",

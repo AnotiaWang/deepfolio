@@ -275,6 +275,14 @@
       _help: t('settings.webSearch.providers.upapi.help'),
       link: 'https://upapi.io',
     },
+    {
+      label: 'Automatio',
+      value: 'automatio',
+      help: 'settings.webSearch.providers.automatio.help',
+      // Only kept for easy reference in i18n Ally
+      _help: t('settings.webSearch.providers.automatio.help'),
+      link: 'https://automatio.ai/integrations?tab=api-keys',
+    },
   ])
   const tavilySearchTopicOptions = ['general', 'news', 'finance']
   const searchApiResolveLinks = computed({

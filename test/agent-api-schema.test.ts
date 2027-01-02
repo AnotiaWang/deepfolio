@@ -581,3 +581,10 @@ it('maps declared and streamed bodies over each agent limit to HTTP 413', async 
     }
   }
 })
+
+it('accepts Automatio as the Agent turn search provider', () => {
+  assert.equal(
+    agentTurnRequestSchema.parse({ ...turn, searchProvider: 'automatio' }).searchProvider,
+    'automatio',
+  )
+})
