@@ -323,6 +323,29 @@ it('shares TinyFish key rotation across search and page reading and cools keys o
   })
 })
 
+it('moves to the next Automatio key on a rejected key, not on other errors', async (t) => {
+  const rawKeys = 'test-key-one, test-key-two'
+  const keys: (string | null)[] = []
+  let status = 401
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    assert.equal(new URL(String(input)).hostname, 'automatio.ai')
+    keys.push(new Headers(init?.headers).get('Authorization'))
+    return keys.length === 1
+      ? Response.json({ error: 'Refused' }, { status })
+      : Response.json({ success: true, data: { results: [] } })
+  })
+  await withIsolatedKeyPool('automatio', rawKeys, async () => {
+    const search = createServerWebSearch(config(rawKeys, 'automatio'))
+    assert.deepEqual(await search('Nuxt', {}), [])
+    assert.deepEqual(keys, ['Bearer test-key-one', 'Bearer test-key-two'])
+
+    keys.length = 0
+    status = 503
+    await assert.rejects(() => search('Nuxt', {}), /Automatio Error: Refused/)
+    assert.equal(keys.length, 1)
+  })
+})
+
 it('rotates configured upAPI keys, ignores non-key errors, and cools down only auth/billing/quota failures', async (t) => {
   const rawKeys = 'test-key-one, test-key-two'
   const keys: (string | null)[] = []

@@ -122,6 +122,13 @@ describe('search connection test', () => {
       response: { search_metadata: { status: 'Success' }, organic_results: [] },
     },
     {
+      config: { provider: 'automatio', apiKey: 'key' },
+      url: 'https://automatio.ai/api/v1/tools/web_search',
+      auth: ['authorization', 'Bearer key'],
+      body: {},
+      response: { success: true, data: { results: [] } },
+    },
+    {
       config: { provider: 'keenable', apiKey: 'key' },
       url: 'https://api.keenable.ai/v1/search',
       auth: ['x-api-key', 'key'],
@@ -167,6 +174,7 @@ describe('search connection test', () => {
       [{ provider: 'context', apiKey: 'key' }, 'unsupported'],
       [{ provider: 'exa', apiKey: 'key' }, 'unsupported'],
       [{ provider: 'upapi' }, 'missingFields'],
+      [{ provider: 'automatio' }, 'missingFields'],
       [{ provider: 'google-pse', apiKey: 'key', googlePseId: ' ' }, 'missingFields'],
       [{ provider: 'crw', apiBase: '//not-absolute.example' }, 'invalidBase'],
     ] as const) {

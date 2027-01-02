@@ -33,6 +33,10 @@ describe('secret redaction', () => {
     )
   })
 
+  it('scrubs Automatio keys', () => {
+    assert.ok(!redactSecrets('Invalid key aut_test_key_123456').includes('aut_test_key_123456'))
+  })
+
   it('scrubs Tavily and Firecrawl keys', () => {
     assert.ok(
       !redactSecrets('Unauthorized tvly-dev-abcdef12345678').includes('tvly-dev-abcdef12345678'),

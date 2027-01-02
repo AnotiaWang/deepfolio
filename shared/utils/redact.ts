@@ -18,9 +18,10 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   // Authorization header echoes: "Bearer sk-...", "Basic dXNlcjo="
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]'],
-  // Provider key prefixes: sk-, sk-proj-, pk-, rk-, tvly-, fc-, upapi_
+  // Provider key prefixes: sk-, sk-proj-, pk-, rk-, tvly-, fc-, upapi_, aut_
   [/\b(?:sk|pk|rk|tvly|fc)-[A-Za-z0-9_-]{8,}/gi, '[redacted]'],
   [/\bupapi_(?:test_)?[A-Za-z0-9_-]{8,}/gi, '[redacted]'],
+  [/\baut_[A-Za-z0-9_-]{8,}/gi, '[redacted]'],
   // Credentials carried in query strings (Google PSE, You.com, Firecrawl)
   [/([?&](?:key|api_key|apikey|access_token|token|auth)=)[^&\s"'`]+/gi, '$1[redacted]'],
 ]
