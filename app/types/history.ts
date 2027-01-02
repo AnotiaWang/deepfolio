@@ -1,7 +1,10 @@
-import type { SearchAssessment } from '~~/shared/utils/search-assessment'
-import type { SearchPlan, SearchLimitation } from '~~/shared/utils/search-plan'
-import type { SearchFailureReason } from '~~/shared/utils/search-failure'
-import type { ExtractionReasoningPass, ResearchLearning } from '~~/shared/types/research-session'
+import type { SearchAssessment } from '../../shared/utils/search-assessment.ts'
+import type { SearchPlan, SearchLimitation } from '../../shared/utils/search-plan.ts'
+import type { SearchFailureReason } from '../../shared/utils/search-failure.ts'
+import type {
+  ExtractionReasoningPass,
+  ResearchLearning,
+} from '../../shared/types/research-session.ts'
 
 export type ResearchHistoryNodeStatus =
   | 'generating_query'

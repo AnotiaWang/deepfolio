@@ -126,6 +126,21 @@ For a backend-free deployment, run `pnpm generate` and publish `.output/public`.
 - LiteLLM uses `http://localhost:4000/v1` as the default API base. Its API key is optional when the proxy does not require authentication; set `NUXT_AI_API_BASE` when the proxy is not reachable at the default local address.
 - Requesty uses `https://router.requesty.ai/v1` as the default API base and expects model IDs in `provider/model` format, such as `openai/gpt-6-luna`.
 
+### LongMemory history (optional)
+
+LongMemory is an opt-in, optional dependency (`longmemory@2.1.6`, ESM-only, Node.js >=20, Apache-2.0). DeepFolio keeps its existing history storage and does not load LongMemory unless code calls `createLongMemoryHistoryProvider` from `app/utils/history-longmemory.ts`; that adapter uses a lazy `await import('longmemory')`. Install it for your Node.js/npm runtime with `npm install longmemory@2.1.6` or `pnpm add longmemory@2.1.6`.
+
+```ts
+import { createLongMemoryHistoryProvider } from '~/utils/history-longmemory'
+
+const memory = createLongMemoryHistoryProvider()
+await memory.ingest({ user_id: 'alice', text: 'I prefer TypeScript' })
+const result = await memory.recall({ text: 'What language?', mode: 'strict' })
+await memory.close()
+```
+
+Set `store: 'sqlite'`, `db_path`, `tenant_id`, and `user_id` when creating the provider for persistent storage. `indexHistory` accepts the repository's existing normalized history shape and ingests each item under the given `user_id`. Only `createMemory`, `ingest`, `recall`, and `close` are used; no other LongMemory methods are called.
+
 ### AI API protocol
 
 Select **API protocol** in Client Mode settings or set `NUXT_PUBLIC_AI_PROTOCOL` in Server Mode. The setting accepts:

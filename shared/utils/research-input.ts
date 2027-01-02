@@ -1,7 +1,7 @@
-import { searchConstraintsSchema, searchPlanSchema } from '~~/shared/utils/search-plan'
+import { searchConstraintsSchema, searchPlanSchema } from './search-plan.ts'
 import { z } from 'zod'
-import { isReadableUrl } from '~~/shared/utils/source-url'
-import { researchLearningSchema } from '~~/shared/utils/research-learning'
+import { isReadableUrl } from './source-url.ts'
+import { researchLearningSchema } from './research-learning.ts'
 
 export const researchInputLimits = {
   numQuestions: { min: 1, max: 5 },

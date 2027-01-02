@@ -83,5 +83,8 @@
       "ip-address": "^10.7.4",
       "fast-uri": "^3.1.9"
     }
+  },
+  "optionalDependencies": {
+    "longmemory": "2.1.6"
   }
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isAbortError, isTimeoutError } from '~~/shared/utils/abort'
+import { isAbortError, isTimeoutError } from './abort.ts'
 
 export const searchFailureReasonSchema = z.enum([
   'timeout',

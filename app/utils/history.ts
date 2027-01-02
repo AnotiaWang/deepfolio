@@ -1,7 +1,7 @@
-import { researchLearningSchema } from '~~/shared/utils/research-learning'
+import { researchLearningSchema } from '../../shared/utils/research-learning.ts'
 import { z } from 'zod'
-import { researchHistoryGraphSchema } from '~/utils/research-history-graph'
-import type { ResearchHistory, ResearchHistoryItem } from '~/types/history'
+import { researchHistoryGraphSchema } from './research-history-graph.ts'
+import type { ResearchHistory, ResearchHistoryItem } from '../types/history.ts'
 
 const researchFeedbackSchema = z.object({
   assistantQuestion: z.string(),

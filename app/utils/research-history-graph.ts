@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { extractionReasoningPassKinds } from '~~/shared/types/research-session'
-import { researchInputLimits } from '~~/shared/utils/research-input'
-import { researchLearningSchema } from '~~/shared/utils/research-learning'
-import { searchAssessmentSchema } from '~~/shared/utils/search-assessment'
-import { searchFailureReasonSchema } from '~~/shared/utils/search-failure'
-import { searchPlanSchema } from '~~/shared/utils/search-plan'
+import { extractionReasoningPassKinds } from '../../shared/types/research-session.ts'
+import { researchInputLimits } from '../../shared/utils/research-input.ts'
+import { researchLearningSchema } from '../../shared/utils/research-learning.ts'
+import { searchAssessmentSchema } from '../../shared/utils/search-assessment.ts'
+import { searchFailureReasonSchema } from '../../shared/utils/search-failure.ts'
+import { searchPlanSchema } from '../../shared/utils/search-plan.ts'
 
 const researchHistoryNodeStatusSchema = z.enum([
   'generating_query',
