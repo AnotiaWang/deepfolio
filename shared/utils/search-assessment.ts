@@ -2,8 +2,8 @@ import { z } from 'zod'
 import {
   finalizeLearningsFromSearchResults,
   type LearningAnchorFailure,
-} from '~~/shared/utils/search-learning'
-import type { WebSearchResult } from '~~/shared/types/types'
+} from './search-learning.ts'
+import type { WebSearchResult } from '../types/types.ts'
 
 export const searchAssessmentSchema = z.object({
   reason: z.enum([

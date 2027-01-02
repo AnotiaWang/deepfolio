@@ -1,4 +1,4 @@
-import type { SearchAssessment } from '~~/shared/utils/search-assessment'
+import type { SearchAssessment } from '../utils/search-assessment.ts'
 
 export const extractionReasoningPassKinds = ['initial', 'after_read', 'repair', 'rewrite'] as const
 export type ExtractionReasoningPassKind = (typeof extractionReasoningPassKinds)[number]
